@@ -60,7 +60,6 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   const SizedBox(height: 12),
                   _buildCryptoUnavailable(),
                 ],
-              ],
               ] else ...[
                 const SizedBox(height: 24),
                 Container(
