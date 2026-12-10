@@ -17,8 +17,6 @@ class ControlsScreen extends StatefulWidget {
 class _ControlsScreenState extends State<ControlsScreen> {
   bool _isStarting = false;
   bool _autoSessions = true;
-  double? _draftMaxDailyLoss;
-  int? _draftMaxConsecutiveLosses;
   bool? _draftAsiaSession;
   bool? _draftLondonSession;
   bool? _draftNewYorkSession;
@@ -199,8 +197,6 @@ class _ControlsScreenState extends State<ControlsScreen> {
 
   Widget _buildConfigCard(BotProvider bp) {
     final cfg = bp.config;
-    final maxDailyLoss = _draftMaxDailyLoss ?? cfg.maxDailyLoss;
-    final maxConsecutiveLosses = (_draftMaxConsecutiveLosses ?? cfg.maxConsecutiveLosses).toDouble();
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -211,108 +207,34 @@ class _ControlsScreenState extends State<ControlsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Parameters', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: -0.2)),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: kGold.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: kGold.withValues(alpha: 0.15)),
-            ),
-            child: const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline_rounded, color: kGold, size: 14),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Keep all settings as default to ensure system efficiency.',
-                    style: TextStyle(color: kGold, fontSize: 11, height: 1.3),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          _sliderSetting('Max Daily Loss (\$)', maxDailyLoss, 1, 50, 1, (v) {
-            setState(() => _draftMaxDailyLoss = v);
-          }),
-          _sliderSetting('Max Consecutive Losses', maxConsecutiveLosses, 1, 10, 1, (v) {
-            setState(() => _draftMaxConsecutiveLosses = v.round());
-          }),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: hapt(() async {
-                final draftCfg = cfg.copyWith(
-                  maxDailyLoss: _draftMaxDailyLoss ?? cfg.maxDailyLoss,
-                  maxConsecutiveLosses: _draftMaxConsecutiveLosses ?? cfg.maxConsecutiveLosses,
-                  asiaSession: _draftAsiaSession ?? cfg.asiaSession,
-                  londonSession: _draftLondonSession ?? cfg.londonSession,
-                  newYorkSession: _draftNewYorkSession ?? cfg.newYorkSession,
-                );
-                bp.updateConfig(draftCfg);
-                await bp.saveConfig();
-                if (mounted) {
-                  setState(() {
-                    _draftMaxDailyLoss = null;
-                    _draftMaxConsecutiveLosses = null;
-                    _draftAsiaSession = null;
-                    _draftLondonSession = null;
-                    _draftNewYorkSession = null;
-                  });
-                }
-              }),
-              icon: const Icon(Icons.save_rounded, size: 16),
-              label: const Text('Save Settings'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: kGold,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
+          const Text('Risk Protection', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: -0.2)),
+          const SizedBox(height: 12),
+          _riskRow('Risk per trade', 'Fixed by strategy'),
+          _riskRow('Stop loss', 'Automatic'),
+          _riskRow('Take profit', 'Automatic'),
+          _riskRow('Max daily loss', '\$${cfg.maxDailyLoss.toStringAsFixed(0)}'),
+          _riskRow('Max consecutive losses', '${cfg.maxConsecutiveLosses}'),
+          _riskRow('Max open positions', '1 at a time'),
+          _riskRow('Pre-trade check', 'Bot validates risk thresholds before every trade'),
+          const SizedBox(height: 10),
+          Text(
+            'These safeguards are managed by the bot to protect your account.',
+            style: TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
           ),
         ],
       ),
     );
   }
 
-  Widget _sliderSetting(String label, double value, double min, double max, double step, Function(double) onChanged) {
+  Widget _riskRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 13)),
-              Text(
-                step >= 1 ? value.toInt().toString() : value.toStringAsFixed(2),
-                style: const TextStyle(color: kGold, fontWeight: FontWeight.bold, fontSize: 14),
-              ),
-            ],
-          ),
-          SliderTheme(
-            data: SliderThemeData(
-              activeTrackColor: kGold,
-              inactiveTrackColor: Colors.white.withValues(alpha: 0.08),
-              thumbColor: kGold,
-              overlayColor: kGold.withValues(alpha: 0.1),
-            ),
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: ((max - min) / step).round(),
-              onChanged: onChanged,
-            ),
-          ),
+          Expanded(child: Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 13))),
+          const SizedBox(width: 12),
+          Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
         ],
       ),
     );

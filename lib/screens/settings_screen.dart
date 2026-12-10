@@ -83,9 +83,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             .toLowerCase();
     final password = _passwordCtrl.text.trim();
     if (apiKey.isEmpty || identifier.isEmpty || password.isEmpty) {
-      _snack(device.hasTradingEmail
-          ? 'API key and password are required'
-          : 'Trading email, API key and password are required');
+      _snack(identifier.isEmpty
+          ? 'Trading email missing. Complete welcome email first.'
+          : 'API key and password are required');
       return;
     }
 
@@ -313,9 +313,19 @@ class _SettingsScreenState extends State<SettingsScreen>
           if (device.hasTradingEmail)
             _readOnlyField('Trading Email (Account ID)', device.tradingEmail!)
           else
-            _field('Trading Email (Capital.com)', _identifierCtrl,
-                keyboardType: TextInputType.emailAddress,
-                hint: 'Must match your Capital.com account email'),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: kRed.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kRed.withValues(alpha: 0.2)),
+              ),
+              child: const Text(
+                'Trading email not found. Restart the app and complete the welcome email step first.',
+                style: TextStyle(color: kRed, fontSize: 12, height: 1.3),
+              ),
+            ),
           const SizedBox(height: 8),
           _field('API Key Password', _passwordCtrl,
               obscure: true,
@@ -326,7 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                'Email is set from welcome screen and used as your account ID. To change it, contact support.',
+                'Your welcome email is used as your account ID. Only API key and password are needed here.',
                 style:
                     TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
               ),

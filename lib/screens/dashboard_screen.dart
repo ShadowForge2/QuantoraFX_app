@@ -77,18 +77,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: _buildPriceRow(s),
               ),
               const SizedBox(height: 20),
-              FadeInScale(
-                delay: const Duration(milliseconds: 200),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const _SectionTitle('Analytics'),
-                    GestureDetector(
-                      onTap: hapt(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()))),
-                      child: Text('View details', style: TextStyle(color: kGold.withValues(alpha: 0.85), fontSize: 11, fontWeight: FontWeight.w600)),
-                    ),
-                  ],
-                ),
+              const FadeInScale(
+                delay: Duration(milliseconds: 200),
+                child: _SectionTitle('Analytics'),
               ),
               const SizedBox(height: 10),
               FadeInScale(
