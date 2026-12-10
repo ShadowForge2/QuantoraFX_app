@@ -1,27 +1,28 @@
 import 'dart:async';
 import 'dart:html' as html;
-import 'dart:js_util' as js_util;
+
+dynamic get _win => html.window as dynamic;
 
 bool get isStandalonePwa {
   final mq = html.window.matchMedia('(display-mode: standalone)').matches;
-  final iosStandalone = js_util.getProperty(html.window.navigator, 'standalone') == true;
+  final iosStandalone = _win.navigator.standalone == true;
   return mq || iosStandalone;
 }
 
-bool get canInstallPwa => js_util.getProperty(html.window, 'deferredPwaPrompt') != null;
+bool get canInstallPwa => _win.deferredPwaPrompt != null;
 
 Future<bool> triggerPwaInstall() async {
-  final prompt = js_util.getProperty(html.window, 'deferredPwaPrompt');
+  final prompt = _win.deferredPwaPrompt;
   if (prompt == null) return false;
-  js_util.callMethod(prompt, 'prompt', []);
-  final choice = await js_util.promiseToFuture(js_util.getProperty(prompt, 'userChoice'));
-  js_util.setProperty(html.window, 'deferredPwaPrompt', null);
-  final outcome = js_util.getProperty(choice, 'outcome');
+  prompt.prompt();
+  final choice = await promiseToFuture<dynamic>(prompt.userChoice);
+  _win.deferredPwaPrompt = null;
+  final outcome = choice?.outcome?.toString();
   return outcome == 'accepted';
 }
 
 StreamSubscription<void>? listenPwaInstallAvailable(void Function() onAvailable) {
-  return html.window.on['beforeinstallprompt'].listen((_) => onAvailable());
+  return html.window.on['pwa-install-available'].listen((_) => onAvailable());
 }
 
 String get pwaPlatformHint {
@@ -30,4 +31,14 @@ String get pwaPlatformHint {
     return 'On iPhone/iPad: tap Share, then "Add to Home Screen".';
   }
   return 'Use your browser menu and choose "Install app" / "Add to Home Screen".';
+}
+
+Future<T> promiseToFuture<T>(Object? jsPromise) {
+  final completer = Completer<T>();
+  final promise = jsPromise as dynamic;
+  promise.then(
+    (value) => completer.complete(value as T),
+    (error) => completer.completeError(error ?? 'Unknown JS error'),
+  );
+  return completer.future;
 }

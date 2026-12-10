@@ -1,6 +1,5 @@
 import 'dart:async';
 import '../utils/internet_check.dart';
-import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../utils/pwa_install.dart';

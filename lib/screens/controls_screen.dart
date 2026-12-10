@@ -212,8 +212,8 @@ class _ControlsScreenState extends State<ControlsScreen> {
           _riskRow('Risk per trade', 'Fixed by strategy'),
           _riskRow('Stop loss', 'Automatic'),
           _riskRow('Take profit', 'Automatic'),
-          _riskRow('Max daily loss', '\$${cfg.maxDailyLoss.toStringAsFixed(0)}'),
-          _riskRow('Max consecutive losses', '${cfg.maxConsecutiveLosses}'),
+          _riskRow('Max daily loss', '\$' + cfg.maxDailyLoss.toStringAsFixed(0)),
+          _riskRow('Max consecutive losses', cfg.maxConsecutiveLosses.toString()),
           _riskRow('Max open positions', '1 at a time'),
           _riskRow('Pre-trade check', 'Bot validates risk thresholds before every trade'),
           const SizedBox(height: 10),
@@ -407,7 +407,6 @@ class _ControlsScreenState extends State<ControlsScreen> {
     }
   }
 
-  Widget _buildDangerZone(BuildContext context, BotProvider bp) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
