@@ -225,6 +225,33 @@ class _HomeScreenState extends State<HomeScreen> {
             OnboardingTutorial(
               onDismiss: () => device.markTutorialSeen(),
             ),
+          if (kIsWeb && _showInstall && !isStandalonePwa)
+            Positioned(
+              right: 16,
+              bottom: 16,
+              child: SafeArea(
+                child: Material(
+                  color: const Color(0xFFD4AF37),
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(24),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(24),
+                    onTap: _handleInstall,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.download_rounded, color: Colors.black, size: 18),
+                          SizedBox(width: 8),
+                          Text('Install App', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       bottomNavigationBar: _buildBottomNav(),
