@@ -317,13 +317,13 @@ class _SettingsScreenState extends State<SettingsScreen>
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: kRed.withValues(alpha: 0.08),
+                color: kDanger.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: kRed.withValues(alpha: 0.2)),
+                border: Border.all(color: kDanger.withValues(alpha: 0.2)),
               ),
               child: const Text(
                 'Trading email not found. Restart the app and complete the welcome email step first.',
-                style: TextStyle(color: kRed, fontSize: 12, height: 1.3),
+                style: TextStyle(color: kDanger, fontSize: 12, height: 1.3),
               ),
             ),
           const SizedBox(height: 8),
