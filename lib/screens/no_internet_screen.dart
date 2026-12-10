@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io';
+import '../utils/internet_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme.dart';
@@ -36,19 +36,16 @@ class _NoInternetScreenState extends State<NoInternetScreen>
   Future<void> _checkAndNavigate() async {
     if (_checking) return;
     setState(() => _checking = true);
-    try {
-      final result = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(seconds: 3));
-      if (result.isNotEmpty && result[0].rawAddress.isNotEmpty) {
-        _retryTimer?.cancel();
-        _pulseCtrl.dispose();
-        if (!context.mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const HomeScreen()),
-        );
-        return;
-      }
-    } catch (_) {}
+    final ok = await hasInternetConnection();
+    if (ok) {
+      _retryTimer?.cancel();
+      _pulseCtrl.dispose();
+      if (!context.mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(builder: (_) => const HomeScreen()),
+      );
+      return;
+    }
     if (mounted) setState(() => _checking = false);
   }
 

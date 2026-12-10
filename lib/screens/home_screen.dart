@@ -1,6 +1,9 @@
 import 'dart:async';
-import 'dart:io';
+import '../utils/internet_check.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../utils/pwa_install.dart';
 import 'package:provider/provider.dart';
 import '../providers/bot_provider.dart';
 import '../providers/device_provider.dart';
@@ -26,6 +29,28 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+
+  bool _showInstall = false;
+  StreamSubscription<void>? _installSub;
+
+  void _initInstallPrompt() {
+    if (!kIsWeb || isStandalonePwa) return;
+    _installSub = listenPwaInstallAvailable(() {
+      if (mounted) setState(() => _showInstall = true);
+    });
+    // iOS/Safari has no beforeinstallprompt; show hint button in browser mode.
+    _showInstall = true;
+  }
+
+  Future<void> _handleInstall() async {
+    final accepted = await triggerPwaInstall();
+    if (!mounted) return;
+    if (!accepted && !canInstallPwa) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pwaPlatformHint)));
+    }
+    if (accepted && mounted) setState(() => _showInstall = false);
+  }
+
   int _currentIndex = 0;
   late PageController _pageController;
 
@@ -41,6 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: _currentIndex);
+    _initInstallPrompt();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final hasInternet = await _checkInternet();
       if (!mounted) return;
@@ -55,17 +81,12 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<bool> _checkInternet() async {
-    try {
-      final result = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(seconds: 3));
-      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
-    } catch (_) {
-      return false;
-    }
+    return hasInternetConnection();
   }
 
   @override
   void dispose() {
+    _installSub?.cancel();
     _pageController.dispose();
     super.dispose();
   }
