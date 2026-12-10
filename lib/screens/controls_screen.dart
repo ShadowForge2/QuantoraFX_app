@@ -407,6 +407,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
     }
   }
 
+  Widget _buildDangerZone(BuildContext context, BotProvider bp) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
