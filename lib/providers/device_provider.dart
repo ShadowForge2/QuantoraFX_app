@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/security_service.dart';
@@ -141,11 +141,16 @@ class DeviceProvider extends ChangeNotifier {
   String _generateFingerprint() {
     final buf = StringBuffer();
     try {
-      buf.write(Platform.operatingSystem);
-      buf.write(Platform.operatingSystemVersion);
-      buf.write(Platform.localHostname);
-      buf.write(Platform.numberOfProcessors);
-      buf.write(DateTime.now().timeZoneOffset.inMinutes);
+      if (kIsWeb) {
+        buf.write('web');
+        buf.write(DateTime.now().timeZoneOffset.inMinutes);
+      } else {
+        buf.write(platformOperatingSystem);
+        buf.write(platformOperatingSystemVersion);
+        buf.write(platformLocalHostname);
+        buf.write(platformNumberOfProcessors);
+        buf.write(DateTime.now().timeZoneOffset.inMinutes);
+      }
     } catch (_) {
       debugPrint('Fingerprint error: $_');
     }
