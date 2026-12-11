@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import '../utils/internet_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

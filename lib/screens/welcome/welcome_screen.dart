@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io';
+import '../../utils/internet_check.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -61,13 +61,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
   }
 
   Future<bool> _hasInternet() async {
-    try {
-      final result = await InternetAddress.lookup('google.com')
-          .timeout(const Duration(seconds: 3));
-      return result.isNotEmpty && result[0].rawAddress.isNotEmpty;
-    } catch (_) {
-      return false;
-    }
+    return hasInternetConnection();
   }
 
   Future<void> _onGetStarted(BuildContext context) async {
