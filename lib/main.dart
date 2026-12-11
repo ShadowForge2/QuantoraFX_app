@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -18,33 +19,84 @@ const _supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhY
 
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {}
 }
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  ErrorWidget.builder = (details) {
+    if (kReleaseMode) {
+      return const Material(
+        color: kDarkBg,
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'Something went wrong. Please refresh.',
+              style: TextStyle(color: Colors.white70, fontSize: 14),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+    return ErrorWidget(details.exception);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('UNCAUGHT PLATFORM: $error\n$stack');
+    return true;
+  };
+
   if (!kIsWeb) {
-    await Firebase.initializeApp();
-    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    try {
+      await Firebase.initializeApp();
+      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+    } catch (e) {
+      debugPrint('Firebase init failed: $e');
+    }
   }
-  await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
+
+  try {
+    await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
+  } catch (e) {
+    debugPrint('Supabase init failed: $e');
+  }
+
   if (!kIsWeb) {
-    NotificationService.instance.init();
+    try {
+      NotificationService.instance.init();
+    } catch (e) {
+      debugPrint('Notification init failed: $e');
+    }
+    try {
+      await SystemChrome.setPreferredOrientations([
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+      ]);
+    } catch (e) {
+      debugPrint('Orientation lock failed: $e');
+    }
+    try {
+      SystemChrome.setSystemUIOverlayStyle(
+        const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.light,
+        ),
+      );
+    } catch (e) {
+      debugPrint('System UI style failed: $e');
+    }
   }
-  SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-    DeviceOrientation.portraitDown,
-  ]);
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-    ),
-  );
+
   FlutterError.onError = (details) {
     FlutterError.presentError(details);
     debugPrint('FATAL: ${details.exception}\n${details.stack}');
   };
+
   runZonedGuarded(
     () => runApp(const QuantorafxApp()),
     (error, stack) => debugPrint('UNCAUGHT: $error\n$stack'),

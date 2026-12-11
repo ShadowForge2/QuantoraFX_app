@@ -152,8 +152,8 @@ class DeviceProvider extends ChangeNotifier {
         buf.write(platformNumberOfProcessors);
         buf.write(DateTime.now().timeZoneOffset.inMinutes);
       }
-    } catch (_) {
-      debugPrint('Fingerprint error: $_');
+    } catch (e) {
+      debugPrint('Fingerprint error: $e');
     }
 
     final raw = buf.toString();

@@ -71,6 +71,25 @@
       window.deferredPwaPrompt = null;
     });
   </script>
+  <script>
+    window.addEventListener('error', function(e) {
+      var root = document.getElementById('loading-root');
+      if (root) root.style.display = 'none';
+      console.error('Window error:', e.error || e.message || e);
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+      console.error('Unhandled rejection:', e.reason || e);
+    });
+  </script>
+  <div id="loading-root" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0B0F19;color:#D4AF37;font-family:Arial,sans-serif;letter-spacing:1px;">
+    Loading QuantoraFX...
+  </div>
+  <script>
+    window.addEventListener('flutter-first-frame', function() {
+      var root = document.getElementById('loading-root');
+      if (root) root.remove();
+    });
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
