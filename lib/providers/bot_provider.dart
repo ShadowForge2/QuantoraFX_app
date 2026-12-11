@@ -305,7 +305,7 @@ class BotProvider extends ChangeNotifier {
 
     _fetchAll().whenComplete(() {
       _subscribeRealtimeNotifications();
-      _initFirebaseMessaging();
+      if (!kIsWeb) _initFirebaseMessaging();
       _loading = false;
       notifyListeners();
 
@@ -336,12 +336,16 @@ class BotProvider extends ChangeNotifier {
         final title = message.notification?.title ?? data['title'] ?? 'Notification';
         final body = message.notification?.body ?? data['message'] ?? '';
         final ntype = data['type'] ?? 'info';
-        NotificationService.instance.showNotification(
-          id: NotificationService.nextId,
-          title: title,
-          body: body,
-          payload: data['notification_id'] ?? '',
-        );
+        if (!kIsWeb) {
+          try {
+            NotificationService.instance.showNotification(
+              id: NotificationService.nextId,
+              title: title,
+              body: body,
+              payload: data['notification_id'] ?? '',
+            );
+          } catch (_) {}
+        }
       });
     } catch (e) {
       debugPrint('FCM init failed: $e');
@@ -586,13 +590,15 @@ class BotProvider extends ChangeNotifier {
       for (final n in parsed) {
         if (!_seenNotificationIds.contains(n.id)) {
           _seenNotificationIds.add(n.id);
-          if (n.type == 'trade_open' || n.type == 'trade_close' || n.type == 'news_alert') {
-            NotificationService.instance.showNotification(
-              id: NotificationService.nextId,
-              title: n.title,
-              body: n.message,
-              payload: n.id,
-            );
+          if (!kIsWeb && (n.type == 'trade_open' || n.type == 'trade_close' || n.type == 'news_alert')) {
+            try {
+              NotificationService.instance.showNotification(
+                id: NotificationService.nextId,
+                title: n.title,
+                body: n.message,
+                payload: n.id,
+              );
+            } catch (_) {}
           }
         }
       }
