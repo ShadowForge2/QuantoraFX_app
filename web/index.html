@@ -73,8 +73,6 @@
   </script>
   <script>
     window.addEventListener('error', function(e) {
-      var root = document.getElementById('loading-root');
-      if (root) root.style.display = 'none';
       console.error('Window error:', e.error || e.message || e);
     });
     window.addEventListener('unhandledrejection', function(e) {

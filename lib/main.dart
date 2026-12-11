@@ -28,22 +28,30 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   ErrorWidget.builder = (details) {
-    if (kReleaseMode) {
-      return const Material(
-        color: kDarkBg,
-        child: Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text(
-              'Something went wrong. Please refresh.',
-              style: TextStyle(color: Colors.white70, fontSize: 14),
-              textAlign: TextAlign.center,
+    debugPrint('UI ERROR: ${details.exception}\n${details.stack}');
+    final msg = kReleaseMode
+        ? 'Something went wrong. Please refresh.\n\n${details.exception}'
+        : details.exception.toString();
+    return Container(
+      color: kDarkBg,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(24),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: SingleChildScrollView(
+          child: Text(
+            msg,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13,
+              decoration: TextDecoration.none,
+              height: 1.4,
             ),
+            textAlign: TextAlign.center,
           ),
         ),
-      );
-    }
-    return ErrorWidget(details.exception);
+      ),
+    );
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
