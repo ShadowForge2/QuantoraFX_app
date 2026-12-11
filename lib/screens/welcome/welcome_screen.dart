@@ -1,5 +1,6 @@
 import 'dart:async';
 import '../../utils/internet_check.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -113,14 +114,16 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       _checking = true;
       _emailError = null;
     });
-    final online = await _hasInternet();
-    if (!context.mounted) return;
-    if (!online) {
-      setState(() => _checking = false);
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const NoInternetScreen()),
-      );
-      return;
+    if (!kIsWeb) {
+      final online = await _hasInternet();
+      if (!context.mounted) return;
+      if (!online) {
+        setState(() => _checking = false);
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const NoInternetScreen()),
+        );
+        return;
+      }
     }
 
     final err = await context.read<DeviceProvider>().saveTradingEmail(email);
