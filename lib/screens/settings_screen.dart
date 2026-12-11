@@ -84,7 +84,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final password = _passwordCtrl.text.trim();
     if (apiKey.isEmpty || identifier.isEmpty || password.isEmpty) {
       _snack(identifier.isEmpty
-          ? 'Trading email missing. Complete welcome email first.'
+          ? 'Account email missing. Please restart and enter your email first.'
           : 'API key and password are required');
       return;
     }
@@ -286,7 +286,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (hasSaved && !_isEditing) ...[
           _readOnlyField('API Key', _masked(_savedApiKey ?? '')),
           const SizedBox(height: 8),
-          _readOnlyField('Trading Email (Account ID)',
+          _readOnlyField('Account',
               device.tradingEmail ?? _savedIdentifier ?? '--'),
           const SizedBox(height: 8),
           _readOnlyField('Password', '••••••••'),
@@ -311,7 +311,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           _field('API Key', _apiKeyCtrl),
           const SizedBox(height: 8),
           if (device.hasTradingEmail)
-            _readOnlyField('Trading Email (Account ID)', device.tradingEmail!)
+            _readOnlyField('Account', device.tradingEmail!)
           else
             Container(
               width: double.infinity,
@@ -322,7 +322,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 border: Border.all(color: kDanger.withValues(alpha: 0.2)),
               ),
               child: const Text(
-                'Trading email not found. Restart the app and complete the welcome email step first.',
+                'Account email not found. Please restart the app and enter your email on the welcome screen.',
                 style: TextStyle(color: kDanger, fontSize: 12, height: 1.3),
               ),
             ),
@@ -336,7 +336,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                'Your welcome email is used as your account ID. Only API key and password are needed here.',
+                'Enter your API key and password to connect your account.',
                 style:
                     TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
               ),

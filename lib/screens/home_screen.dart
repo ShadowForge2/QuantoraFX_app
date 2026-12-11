@@ -67,14 +67,17 @@ class _HomeScreenState extends State<HomeScreen> {
     _pageController = PageController(initialPage: _currentIndex);
     _initInstallPrompt();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final hasInternet = await _checkInternet();
-      if (!mounted) return;
-      if (!hasInternet) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const NoInternetScreen()),
-        );
-        return;
+      if (!kIsWeb) {
+        final hasInternet = await _checkInternet();
+        if (!mounted) return;
+        if (!hasInternet) {
+          Navigator.of(context).pushReplacement(
+            MaterialPageRoute(builder: (_) => const NoInternetScreen()),
+          );
+          return;
+        }
       }
+      if (!mounted) return;
       context.read<BotProvider>().init();
     });
   }

@@ -75,8 +75,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     final email = _emailCtrl.text.trim().toLowerCase();
     final valid = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email);
     if (!valid) {
-      setState(
-          () => _emailError = 'Enter the same email you use on Capital.com');
+      setState(() => _emailError = 'Enter a valid email address');
       _emailFocus.requestFocus();
       return;
     }
@@ -243,7 +242,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             const Text(
-                              'Trading account email',
+                              'Email',
                               style: TextStyle(
                                   color: Colors.white,
                                   fontSize: 13,
@@ -263,8 +262,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                                   setState(() => _emailError = null);
                               },
                               decoration: InputDecoration(
-                                hintText:
-                                    'same email as your Capital.com account',
+                                hintText: 'Enter your email',
                                 hintStyle: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.28),
                                     fontSize: 12),
@@ -287,24 +285,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                                     borderSide: const BorderSide(color: kGold)),
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(Icons.warning_amber_rounded,
-                                    color: Colors.amber.shade300, size: 14),
-                                const SizedBox(width: 6),
-                                const Expanded(
-                                  child: Text(
-                                    'Use the SAME email as your Capital.com account. This email will identify your account.',
-                                    style: TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 10.5,
-                                        height: 1.35),
-                                  ),
-                                ),
-                              ],
-                            ),
+
                             if (_emailError != null) ...[
                               const SizedBox(height: 8),
                               Text(_emailError!,
