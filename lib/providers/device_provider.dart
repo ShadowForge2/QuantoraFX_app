@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/security_service.dart';
 import '../utils/app_constants.dart';
+import '../utils/platform_info.dart';
 
 class DeviceProvider extends ChangeNotifier {
   String? _deviceId;
