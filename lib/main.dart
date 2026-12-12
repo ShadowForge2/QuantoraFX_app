@@ -69,7 +69,8 @@ void main() async {
   }
 
   try {
-    await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey);
+    await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey)
+        .timeout(const Duration(seconds: 8));
   } catch (e) {
     debugPrint('Supabase init failed: $e');
   }
