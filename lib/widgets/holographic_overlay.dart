@@ -121,7 +121,7 @@ class _HolographicOverlayState extends State<HolographicOverlay> with SingleTick
       case HoloType.codeSnippet: return codes[_rand.nextInt(codes.length)];
       case HoloType.tradingStat: return stats[_rand.nextInt(stats.length)];
       case HoloType.confidencePct: return '${50 + _rand.nextInt(45)}%';
-      case HoloType.aiCalc: return 'σ=${(0.1 + _rand.nextDouble() * 0.8).toStringAsFixed(2)}';
+      case HoloType.aiCalc: return 'x=${(0.1 + _rand.nextDouble() * 0.8).toStringAsFixed(2)}';
       case HoloType.coordMarker: return '(${_rand.nextInt(100)},${_rand.nextInt(100)})';
       case HoloType.signalDot: return _rand.nextBool() ? 'BUY' : 'SELL';
       default: return '';

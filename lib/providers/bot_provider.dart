@@ -335,7 +335,6 @@ class BotProvider extends ChangeNotifier {
         final data = message.data;
         final title = message.notification?.title ?? data['title'] ?? 'Notification';
         final body = message.notification?.body ?? data['message'] ?? '';
-        final ntype = data['type'] ?? 'info';
         if (!kIsWeb) {
           try {
             NotificationService.instance.showNotification(
@@ -365,36 +364,45 @@ class BotProvider extends ChangeNotifier {
   }
 
   void _subscribeRealtimeNotifications() {
+    _realtimeChannel?.unsubscribe();
     try {
-      _realtimeChannel?.unsubscribe();
-      _realtimeChannel = Supabase.instance.client
-          .channel('notifications-realtime')
+      final client = Supabase.instance.client;
+      _realtimeChannel = client
+          .channel('notifications-${_device.deviceId}')
           .onPostgresChanges(
             event: PostgresChangeEvent.insert,
             schema: 'public',
             table: 'notifications',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.eq,
+              column: 'device_id',
+              value: _device.deviceId ?? '',
+            ),
             callback: (payload) {
-              final row = payload.newRecord;
-              if (row.isEmpty) return;
-              final notif = NotificationItem.fromJson(row);
-              if (!_seenNotificationIds.contains(notif.id)) {
-                _seenNotificationIds.add(notif.id);
-                _notifications = [notif, ..._notifications];
-                _unreadCount++;
-                NotificationService.instance.showNotification(
-                  id: NotificationService.nextId,
-                  title: notif.title,
-                  body: notif.message,
-                  payload: notif.id,
-                );
-                notifyListeners();
+              final n = NotificationItem.fromJson(
+                  Map<String, dynamic>.from(payload.newRecord));
+              if (_seenNotificationIds.contains(n.id)) return;
+              _seenNotificationIds.add(n.id);
+              _notifications.insert(0, n);
+              _unreadCount++;
+              if (n.type == 'trade_open' || n.type == 'trade_close' || n.type == 'news_alert') {
+                if (!kIsWeb) {
+                  try {
+                    NotificationService.instance.showNotification(
+                      id: NotificationService.nextId,
+                      title: n.title,
+                      body: n.message,
+                      payload: n.id,
+                    );
+                  } catch (_) {}
+                }
               }
+              notifyListeners();
             },
           )
           .subscribe();
-      debugPrint('Supabase Realtime: subscribed to notifications');
     } catch (e) {
-      debugPrint('Supabase Realtime subscribe failed: $e');
+      debugPrint('_subscribeRealtimeNotifications failed: $e');
     }
   }
 
