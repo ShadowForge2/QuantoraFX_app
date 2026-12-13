@@ -64,6 +64,13 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
               child: _buildSummaryGrid(perf),
             ),
             const SizedBox(height: 20),
+            if (perf.deposits > 0 || perf.withdrawals > 0) ...[
+              FadeInScale(
+                delay: const Duration(milliseconds: 80),
+                child: _buildFundingRow(perf),
+              ),
+              const SizedBox(height: 20),
+            ],
             if (bp.equityCurve.isNotEmpty) ...[
               FadeInScale(
                 delay: const Duration(milliseconds: 100),
@@ -236,6 +243,42 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildFundingRow(Performance p) {
+    Widget chip(String label, String value, Color color, IconData icon) {
+      return Expanded(
+        child: Row(
+          children: [
+            Icon(icon, size: 14, color: color),
+            const SizedBox(width: 6),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: TextStyle(color: kTextSecondary, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                Text(value, style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w900)),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: kDarkCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: kGold.withValues(alpha: 0.12)),
+      ),
+      child: Row(
+        children: [
+          chip('DEPOSITS', '+\$${p.deposits.toStringAsFixed(2)}', kSuccess, Icons.south_west_rounded),
+          chip('WITHDRAWALS', '-\$${p.withdrawals.toStringAsFixed(2)}', kDanger, Icons.north_east_rounded),
+          chip('NET FUNDING', '${p.netDeposits >= 0 ? '+' : ''}\$${p.netDeposits.toStringAsFixed(2)}', kGold, Icons.account_balance_wallet_rounded),
+        ],
+      ),
     );
   }
 

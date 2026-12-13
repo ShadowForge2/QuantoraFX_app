@@ -13,6 +13,10 @@ class Performance {
   final double startingBalance;
   final double endingBalance;
   final double returnPct;
+  final double netDeposits;
+  final double deposits;
+  final double withdrawals;
+  final double tradingPnl;
   final List<MonthlyBreakdown> monthly;
   final List<DailyBreakdown> daily;
 
@@ -31,6 +35,10 @@ class Performance {
     required this.startingBalance,
     required this.endingBalance,
     required this.returnPct,
+    this.netDeposits = 0,
+    this.deposits = 0,
+    this.withdrawals = 0,
+    this.tradingPnl = 0,
     required this.monthly,
     required this.daily,
   });
@@ -51,6 +59,10 @@ class Performance {
       startingBalance: (json['starting_balance'] ?? 0).toDouble(),
       endingBalance: (json['ending_balance'] ?? 0).toDouble(),
       returnPct: (json['return_pct'] ?? 0).toDouble(),
+      netDeposits: (json['net_deposits'] ?? 0).toDouble(),
+      deposits: (json['deposits'] ?? 0).toDouble(),
+      withdrawals: (json['withdrawals'] ?? 0).toDouble(),
+      tradingPnl: (json['trading_pnl'] ?? json['net_pnl'] ?? 0).toDouble(),
       monthly: (json['monthly'] as List?)
               ?.map((m) => MonthlyBreakdown.fromJson(m))
               .toList() ??

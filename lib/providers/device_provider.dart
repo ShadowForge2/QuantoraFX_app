@@ -133,6 +133,12 @@ class DeviceProvider extends ChangeNotifier {
     return null;
   }
 
+  Future<void> clearTradingEmail() async {
+    _tradingEmail = null;
+    await SecurityService.instance.setTradingEmail('');
+    notifyListeners();
+  }
+
   Map<String, String> get headers => {
         'X-Device-Id': _deviceId ?? '',
         'Content-Type': 'application/json',

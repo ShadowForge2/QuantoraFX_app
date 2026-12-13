@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/bot_provider.dart';
+import '../models/bot_state.dart';
 import '../widgets/status_indicator.dart';
 import '../widgets/equity_chart.dart';
 import '../widgets/skeletons/dashboard_skeleton.dart';
@@ -401,7 +402,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildPriceRow(s) {
+  Widget _buildPriceRow(BotState? s) {
+    final quotes = s?.quotes ?? const <PairQuote>[];
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       decoration: BoxDecoration(
@@ -409,16 +411,96 @@ class _DashboardScreenState extends State<DashboardScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: Colors.white.withValues(alpha: 0.03)),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _priceItem('BID', s.bid.toStringAsFixed(s.priceDecimals), kTextPrimary),
-          _divider(),
-          _priceItem('ASK', s.ask.toStringAsFixed(s.priceDecimals), kTextPrimary),
-          _divider(),
-          _priceItem('SPREAD', s.spread.toStringAsFixed(s.priceDecimals), kGold),
-        ],
-      ),
+      child: quotes.isEmpty
+          ? _singleQuoteRow(s)
+          : Column(
+              children: [
+                _quoteHeader(),
+                const SizedBox(height: 6),
+                for (int i = 0; i < quotes.length; i++) ...[
+                  if (i > 0)
+                    Divider(height: 18, color: Colors.white.withValues(alpha: 0.05)),
+                  _quoteRow(quotes[i]),
+                ],
+              ],
+            ),
+    );
+  }
+
+  Widget _singleQuoteRow(BotState? s) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        _priceItem('BID', (s?.bid ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kTextPrimary),
+        _divider(),
+        _priceItem('ASK', (s?.ask ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kTextPrimary),
+        _divider(),
+        _priceItem('SPREAD', (s?.spread ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kGold),
+      ],
+    );
+  }
+
+  Widget _quoteHeader() {
+    const style = TextStyle(color: kTextSecondary, fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 0.8);
+    return const Row(
+      children: [
+        Expanded(flex: 4, child: Text('PAIR', style: style)),
+        Expanded(flex: 3, child: Text('BID', textAlign: TextAlign.right, style: style)),
+        Expanded(flex: 3, child: Text('ASK', textAlign: TextAlign.right, style: style)),
+        Expanded(flex: 3, child: Text('SPREAD', textAlign: TextAlign.right, style: style)),
+      ],
+    );
+  }
+
+  Widget _quoteRow(PairQuote q) {
+    final dotColor = q.spread > 0 ? kSuccess : kTextMuted;
+    return Row(
+      children: [
+        Expanded(
+          flex: 4,
+          child: Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  q.symbol,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: kTextPrimary, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          flex: 3,
+          child: Text(
+            q.bid.toStringAsFixed(q.digits),
+            textAlign: TextAlign.right,
+            style: const TextStyle(color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Expanded(
+          flex: 3,
+          child: Text(
+            q.ask.toStringAsFixed(q.digits),
+            textAlign: TextAlign.right,
+            style: const TextStyle(color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+          ),
+        ),
+        Expanded(
+          flex: 3,
+          child: Text(
+            q.spread.toStringAsFixed(q.digits),
+            textAlign: TextAlign.right,
+            style: const TextStyle(color: kGold, fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
     );
   }
 

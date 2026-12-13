@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bot_provider.dart';
+import '../providers/device_provider.dart';
 import '../widgets/status_indicator.dart';
 import '../widgets/fade_in_scale.dart';
 import '../widgets/ui/haptic.dart';
@@ -196,7 +197,6 @@ class _ControlsScreenState extends State<ControlsScreen> {
   }
 
   Widget _buildConfigCard(BotProvider bp) {
-    final cfg = bp.config;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -212,8 +212,6 @@ class _ControlsScreenState extends State<ControlsScreen> {
           _riskRow('Risk per trade', 'Fixed by strategy'),
           _riskRow('Stop loss', 'Automatic'),
           _riskRow('Take profit', 'Automatic'),
-          _riskRow('Max daily loss', '\$' + cfg.maxDailyLoss.toStringAsFixed(0)),
-          _riskRow('Max consecutive losses', cfg.maxConsecutiveLosses.toString()),
           _riskRow('Max open positions', '1 at a time'),
           _riskRow('Pre-trade check', 'Bot validates risk thresholds before every trade'),
           const SizedBox(height: 10),
@@ -407,6 +405,87 @@ class _ControlsScreenState extends State<ControlsScreen> {
     }
   }
 
+  Future<void> _confirmDisconnect(BuildContext context, BotProvider bp) async {
+    String identifier = '';
+    try {
+      final accounts = await bp.getAccounts();
+      if (accounts.isNotEmpty) {
+        identifier = (accounts.first['identifier'] as String? ?? '').trim();
+      }
+    } catch (_) {}
+    if (identifier.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No account connected.')),
+        );
+      }
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A1A),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Row(
+          children: [
+            Icon(Icons.link_off, color: Colors.redAccent, size: 22),
+            SizedBox(width: 10),
+            Text('Disconnect Account', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
+          ],
+        ),
+        content: Text(
+          'This will stop the bot, close any open positions, and unlink '
+          '$identifier from this device.\n\n'
+          'Your subscription and history stay with your account, so you can '
+          'reconnect later.',
+          style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: hapt(() => Navigator.of(ctx).pop(false)),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+          ),
+          TextButton(
+            onPressed: hapt(() => Navigator.of(ctx).pop(true)),
+            child: const Text('Disconnect', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    if (bp.botRunning) {
+      await bp.closeAllPositions();
+      final err = await bp.stopBot();
+      if (err != null && context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(err, style: const TextStyle(color: Colors.white))),
+        );
+        return;
+      }
+    }
+
+    final ok = await bp.removeAccount(identifier);
+    if (!ok) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Failed to disconnect account.')),
+        );
+      }
+      return;
+    }
+
+    if (context.mounted) {
+      await context.read<DeviceProvider>().clearTradingEmail();
+      await bp.refresh();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Account disconnected.')),
+        );
+      }
+    }
+  }
+
   Widget _buildDangerZone(BuildContext context, BotProvider bp) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -426,6 +505,20 @@ class _ControlsScreenState extends State<ControlsScreen> {
               onPressed: hapt(() => _confirmCloseAll(context, bp)),
               icon: const Icon(Icons.close),
               label: const Text('Close All Positions'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red,
+                side: const BorderSide(color: Colors.red),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: hapt(() => _confirmDisconnect(context, bp)),
+              icon: const Icon(Icons.link_off),
+              label: const Text('Disconnect Account'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.red,
                 side: const BorderSide(color: Colors.red),

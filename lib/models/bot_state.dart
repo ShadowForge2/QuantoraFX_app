@@ -1,3 +1,29 @@
+class PairQuote {
+  final String symbol;
+  final double bid;
+  final double ask;
+  final int digits;
+
+  PairQuote({
+    required this.symbol,
+    required this.bid,
+    required this.ask,
+    this.digits = 2,
+  });
+
+  double get spread => ask - bid;
+
+  factory PairQuote.fromJson(Map<String, dynamic> json) {
+    final d = json['digits'];
+    return PairQuote(
+      symbol: (json['symbol'] ?? '').toString(),
+      bid: (json['bid'] ?? 0).toDouble(),
+      ask: (json['ask'] ?? 0).toDouble(),
+      digits: d is num ? d.toInt() : 2,
+    );
+  }
+}
+
 class BotState {
   final String status;
   final String state;
@@ -12,6 +38,7 @@ class BotState {
   final double biasStrength;
   final int openPositions;
   final DateTime timestamp;
+  final List<PairQuote> quotes;
 
   BotState({
     required this.status,
@@ -27,6 +54,7 @@ class BotState {
     required this.biasStrength,
     required this.openPositions,
     required this.timestamp,
+    this.quotes = const [],
   });
 
   double get spread => ask - bid;
@@ -65,6 +93,15 @@ class BotState {
     final isRunning = json['running'] == true;
     final hasError = account['error'] != null;
 
+    final rawQuotes = account['quotes'];
+    final quotes = rawQuotes is List
+        ? rawQuotes
+            .whereType<Map>()
+            .map((q) => PairQuote.fromJson(Map<String, dynamic>.from(q)))
+            .where((q) => q.symbol.isNotEmpty)
+            .toList()
+        : <PairQuote>[];
+
     return BotState(
       status: isRunning ? 'running' : 'stopped',
       state: bot['state'] ?? (isRunning ? 'AWAITING_SIGNAL' : 'IDLE'),
@@ -79,6 +116,7 @@ class BotState {
       biasStrength: ((bias['strength'] ?? 0) * 100).toDouble(),
       openPositions: (positions['open_count'] ?? 0).toInt(),
       timestamp: DateTime.now(),
+      quotes: quotes,
     );
   }
 
@@ -86,6 +124,7 @@ class BotState {
     String? status, String? state, bool? connected, String? broker,
     String? symbol, double? balance, double? dailyPnl, double? bid,
     double? ask, String? bias, double? biasStrength, int? openPositions,
+    List<PairQuote>? quotes,
   }) {
     return BotState(
       status: status ?? this.status,
@@ -101,6 +140,7 @@ class BotState {
       biasStrength: biasStrength ?? this.biasStrength,
       openPositions: openPositions ?? this.openPositions,
       timestamp: DateTime.now(),
+      quotes: quotes ?? this.quotes,
     );
   }
 }
