@@ -24,6 +24,15 @@ class DeviceProvider extends ChangeNotifier {
   static const _accountDetachedKey = 'account_detached';
 
   String? get deviceId => _deviceId;
+  String get deviceDisplayId {
+    final id = (_deviceId ?? '').trim();
+    if (id.isEmpty) return '--';
+    final m = RegExp(r'^QFX\d{6}$').firstMatch(id);
+    if (m != null) return id;
+    // Backward-compat: present legacy fp_/uuid ids as stable QFX######.
+    final n = _fnv1a(id) % 1000000;
+    return 'QFX${n.toString().padLeft(6, '0')}';
+  }
   bool get loading => _loading;
   bool get firstLaunch => _firstLaunch;
   String? get tradingEmail => _tradingEmail;
@@ -191,28 +200,13 @@ class DeviceProvider extends ChangeNotifier {
       };
 
   String _generateFingerprint() {
-    final buf = StringBuffer();
-    try {
-      if (kIsWeb) {
-        buf.write('web');
-        buf.write(DateTime.now().timeZoneOffset.inMinutes);
-      } else {
-        buf.write(platformOperatingSystem);
-        buf.write(platformOperatingSystemVersion);
-        buf.write(platformLocalHostname);
-        buf.write(platformNumberOfProcessors);
-        buf.write(DateTime.now().timeZoneOffset.inMinutes);
-      }
-    } catch (e) {
-      debugPrint('Fingerprint error: $e');
-    }
-
-    final raw = buf.toString();
-    if (raw.isEmpty) return _fallbackUuid();
-    return 'fp_${_fnv1a(raw)}';
+    final seed = DateTime.now().microsecondsSinceEpoch.toString() +
+        (DateTime.now().timeZoneOffset.inMinutes.toString());
+    final n = _fnv1a(seed) % 1000000;
+    return 'QFX${n.toString().padLeft(6, '0')}';
   }
 
-  String _fnv1a(String input) {
+  int _fnv1a(String input) {
     final bytes = utf8.encode(input);
     int hash = 0x811C9DC5;
     const prime = 0x01000193;
@@ -220,12 +214,6 @@ class DeviceProvider extends ChangeNotifier {
       hash ^= byte;
       hash = (hash * prime) & 0xFFFFFFFF;
     }
-    return hash.toRadixString(16).padLeft(8, '0');
-  }
-
-  String _fallbackUuid() {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final r = (now * 123456 + now % 98765) % 0xFFFFFFFF;
-    return '${now.toString()}-${r.toString()}-${(now % 65536).toRadixString(16)}';
+    return hash;
   }
 }

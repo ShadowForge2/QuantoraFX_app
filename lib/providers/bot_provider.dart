@@ -299,8 +299,9 @@ class BotProvider extends ChangeNotifier {
     await _loadCache();
 
     // Old user: email already known but account not linked on this device.
+    // Skip auto-restore if user explicitly disconnected.
     final email = (_device.tradingEmail ?? '').trim();
-    if (email.isNotEmpty && (_state == null || (_state?.accountIdentifier ?? '').isEmpty)) {
+    if (email.isNotEmpty && !_device.accountDetached) {
       await restoreAccountByEmail(email);
     }
 

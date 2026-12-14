@@ -19,8 +19,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   final _emailCtrl = TextEditingController();
   final _refCtrl = TextEditingController();
 
-  double _amountDue(BotProvider bp) =>
-      bp.unpaidFees > 0 ? bp.unpaidFees : bp.currentMonthFee;
+  double _amountDue(BotProvider bp) {
+    if (bp.isDemo) return 0;
+    return bp.unpaidFees > 0 ? bp.unpaidFees : bp.currentMonthFee;
+  }
 
   @override
   void dispose() {
@@ -79,9 +81,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        bp.subscription['subscribed'] == true
-                            ? 'Your subscription is active. No fees due at this time.'
-                            : 'You are on trial. No fees due yet.',
+                        bp.isDemo
+                            ? 'Demo accounts are free and unlimited. No trial or fees apply.'
+                            : bp.subscription['subscribed'] == true
+                                ? 'Your subscription is active. No fees due at this time.'
+                                : 'You are on trial. No fees due yet.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
                       ),
@@ -126,17 +130,19 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   Text('Status', style: TextStyle(color: Colors.grey.shade700, fontSize: 11, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 2),
                   Text(
-                    bp.trialActive
-                        ? 'Trial Active'
-                        : bp.subscription['subscribed'] == true
-                            ? 'Subscribed'
-                            : 'Not Started',
+                    bp.isDemo
+                        ? 'Demo (Free)'
+                        : bp.trialActive
+                            ? 'Trial Active'
+                            : bp.subscription['subscribed'] == true
+                                ? 'Subscribed'
+                                : 'Not Started',
                     style: const TextStyle(color: const Color(0xFF3A3A3A), fontSize: 18, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
               const Spacer(),
-              if (bp.trialActive)
+              if (bp.trialActive && !bp.isDemo)
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                   decoration: BoxDecoration(
@@ -149,6 +155,19 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                     style: const TextStyle(color: kGold, fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                 ),
+              if (bp.isDemo)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.green.withValues(alpha: 0.2)),
+                  ),
+                  child: const Text(
+                    'FREE',
+                    style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 20),
@@ -156,8 +175,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           const SizedBox(height: 20),
           Row(
             children: [
-              _statItem('Trial', bp.trialActive ? 'Active' : 'Expired'),
-              _statItem('Subscribed', bp.subscription['subscribed'] == true ? 'Yes' : 'No'),
+              _statItem('Trial', bp.isDemo ? 'N/A (Demo)' : (bp.trialActive ? 'Active' : 'Expired')),
+              _statItem('Subscribed', bp.isDemo ? 'N/A' : (bp.subscription['subscribed'] == true ? 'Yes' : 'No')),
               _statItem('Can Trade', bp.canTrade ? 'Yes' : 'No'),
             ],
           ),

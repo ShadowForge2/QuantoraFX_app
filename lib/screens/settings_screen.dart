@@ -208,7 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         children: [
           FadeInScale(
             child: _buildSection('Device', [
-              _infoTile('Device ID', device.deviceId ?? '--'),
+              _infoTile('Device ID', device.deviceDisplayId),
             ]),
           ),
           const SizedBox(height: 16),
