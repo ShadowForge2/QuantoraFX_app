@@ -46,7 +46,11 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final device = context.read<DeviceProvider>();
-      device.markWelcomeShown();
+      // Only count as "shown" when an email already exists; otherwise keep
+      // welcome persistent until the user adds an email.
+      if (device.hasTradingEmail) {
+        device.markWelcomeShown();
+      }
       if ((device.tradingEmail ?? '').isNotEmpty) {
         _emailCtrl.text = device.tradingEmail!;
       }

@@ -28,7 +28,8 @@ class DeviceProvider extends ChangeNotifier {
   bool get hasTradingEmail => (_tradingEmail ?? '').trim().isNotEmpty;
 
   bool get shouldShowWelcome {
-    if (_firstLaunch) return true;
+    // Keep welcome/sign-in persistent until an email is added.
+    if (!hasTradingEmail) return true;
     if (_lastWelcomeAt == null) return true;
     return DateTime.now().difference(_lastWelcomeAt!) >=
         const Duration(hours: 24);
@@ -153,18 +154,23 @@ class DeviceProvider extends ChangeNotifier {
     if (!ok) return 'Enter a valid email address.';
     _tradingEmail = normalized;
     await SecurityService.instance.setTradingEmail(normalized);
+    // Email was added/confirmed: start the 24h welcome cadence from now.
+    _lastWelcomeAt = DateTime.now();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastWelcomeKey, _lastWelcomeAt!.toIso8601String());
     notifyListeners();
     return null;
   }
 
   Future<void> clearTradingEmail() async {
-    _tradingEmail = null;
+    // Disconnect: detach account/credentials state from this browser but keep email.
     _loading = false;
-    await SecurityService.instance.setTradingEmail('');
     await SecurityService.instance.setCredsSavedAt('');
     await SecurityService.instance.setBotStarted('false');
     await SecurityService.instance.setAccountTied('false');
     _credentialsSavedAt = null;
+    _botStartedOnce = false;
+    _accountTied = false;
     notifyListeners();
   }
 

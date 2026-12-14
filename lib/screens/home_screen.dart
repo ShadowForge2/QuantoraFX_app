@@ -153,7 +153,8 @@ class _HomeScreenState extends State<HomeScreen> {
     }
 
     final device = context.watch<DeviceProvider>();
-    final showTutorial = device.firstLaunch && !device.tutorialSeen && !device.loading;
+    // Keep welcome persistent until email is added, but don't repeat tutorial.
+    final showTutorial = !device.tutorialSeen && !device.loading && device.hasTradingEmail;
 
     return Scaffold(
       backgroundColor: kDarkBg,
