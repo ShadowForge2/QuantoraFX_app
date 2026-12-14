@@ -243,14 +243,6 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           const SizedBox(height: 16),
           FadeInScale(
-            child: _buildSection('Info', [
-              _infoTile('Broker', 'Capital.com'),
-              _infoTile('Symbol', symbol),
-              _infoTile('App', 'Quantorafx v2.0.0'),
-            ]),
-          ),
-          const SizedBox(height: 16),
-          FadeInScale(
             child: _buildFooter(),
           ),
         ],
@@ -283,7 +275,18 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: _buildSection('Capital.com Credentials', [
         _apiHelpTile(),
         const SizedBox(height: 8),
-        if (hasSaved && !_isEditing) ...[
+        if (device.loading && !hasSaved && !device.hasTradingEmail) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(
+              children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kGold)),
+                const SizedBox(width: 10),
+                Text('Loading account…', style: TextStyle(color: kTextSecondary, fontSize: 13)),
+              ],
+            ),
+          ),
+        ] else if (hasSaved && !_isEditing) ...[
           _readOnlyField('API Key', _masked(_savedApiKey ?? '')),
           const SizedBox(height: 8),
           _readOnlyField('Account',

@@ -54,7 +54,31 @@ class DeviceProvider extends ChangeNotifier {
           DateTime.now().difference(_credentialsSavedAt!) >=
               const Duration(hours: 24));
 
-  Future<void> init() async {
+  DeviceProvider() {
+    _bootstrap();
+  }
+
+  Future<void> _bootstrap() async {
+    final sec = SecurityService.instance;
+    try {
+      final cached = await sec.getTradingEmail();
+      if ((cached ?? '').trim().isNotEmpty) {
+        _tradingEmail = cached!.trim().toLowerCase();
+        // Show the connected state immediately while the full init runs.
+        if (_loading) {
+          _loading = false;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
+    await init(silent: true);
+  }
+
+  Future<void> init({bool silent = false}) async {
+    if (!silent) {
+      _loading = true;
+      notifyListeners();
+    }
     final sec = SecurityService.instance;
     final prefs = await SharedPreferences.getInstance();
 
@@ -135,7 +159,12 @@ class DeviceProvider extends ChangeNotifier {
 
   Future<void> clearTradingEmail() async {
     _tradingEmail = null;
+    _loading = false;
     await SecurityService.instance.setTradingEmail('');
+    await SecurityService.instance.setCredsSavedAt('');
+    await SecurityService.instance.setBotStarted('false');
+    await SecurityService.instance.setAccountTied('false');
+    _credentialsSavedAt = null;
     notifyListeners();
   }
 
