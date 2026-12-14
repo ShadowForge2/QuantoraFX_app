@@ -14,12 +14,14 @@ class DeviceProvider extends ChangeNotifier {
   DateTime? _lastWelcomeAt;
   bool _botStartedOnce = false;
   bool _accountTied = false;
+  bool _accountDetached = false;
   bool _tutorialSeen = false;
   String? _tradingEmail;
 
   static const _launchCountKey = 'launch_count';
   static const _tutorialSeenKey = 'tutorial_seen';
   static const _lastWelcomeKey = 'last_welcome_at';
+  static const _accountDetachedKey = 'account_detached';
 
   String? get deviceId => _deviceId;
   bool get loading => _loading;
@@ -38,6 +40,7 @@ class DeviceProvider extends ChangeNotifier {
   DateTime? get credentialsSavedAt => _credentialsSavedAt;
   bool get botStartedOnce => _botStartedOnce;
   bool get accountTied => _accountTied;
+  bool get accountDetached => _accountDetached;
   bool get tutorialSeen => _tutorialSeen;
 
   Duration? get cooldownRemaining {
@@ -108,6 +111,7 @@ class DeviceProvider extends ChangeNotifier {
 
     final accountTied = await sec.getAccountTied();
     _accountTied = accountTied == 'true';
+    _accountDetached = prefs.getBool(_accountDetachedKey) ?? false;
 
     _tutorialSeen = prefs.getBool(_tutorialSeenKey) ?? false;
 
@@ -154,9 +158,12 @@ class DeviceProvider extends ChangeNotifier {
     if (!ok) return 'Enter a valid email address.';
     _tradingEmail = normalized;
     await SecurityService.instance.setTradingEmail(normalized);
+    // Explicit sign-in action: allow account restore/load.
+    _accountDetached = false;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_accountDetachedKey, false);
     // Email was added/confirmed: start the 24h welcome cadence from now.
     _lastWelcomeAt = DateTime.now();
-    final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_lastWelcomeKey, _lastWelcomeAt!.toIso8601String());
     notifyListeners();
     return null;
@@ -171,6 +178,9 @@ class DeviceProvider extends ChangeNotifier {
     _credentialsSavedAt = null;
     _botStartedOnce = false;
     _accountTied = false;
+    _accountDetached = true;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_accountDetachedKey, true);
     notifyListeners();
   }
 

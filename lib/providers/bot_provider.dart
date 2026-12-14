@@ -298,6 +298,12 @@ class BotProvider extends ChangeNotifier {
     await _loadConfig();
     await _loadCache();
 
+    // Old user: email already known but account not linked on this device.
+    final email = (_device.tradingEmail ?? '').trim();
+    if (email.isNotEmpty && (_state == null || (_state?.accountIdentifier ?? '').isEmpty)) {
+      await restoreAccountByEmail(email);
+    }
+
     if (_state != null) {
       _loading = false;
       notifyListeners();
@@ -924,6 +930,40 @@ class BotProvider extends ChangeNotifier {
       _emailPermissionPending = false;
       notifyListeners();
     }
+  }
+
+  Future<bool> restoreAccountByEmail(String email) async {
+    final ident = email.trim().toLowerCase();
+    if (ident.isEmpty) return false;
+    if (!_backendReady) {
+      await _resolveUrl();
+    }
+    try {
+      final res = await _post('/api/device/accounts/restore', {'identifier': ident});
+      if (res['account'] != null) {
+        addLog('Account restored for $ident', level: 'INFO');
+        await _fetchState();
+        await _fetchEmailPrefs();
+        _dataLoaded = true;
+        notifyListeners();
+        Future.wait([
+          _fetchLogs(),
+          _fetchSubscription(),
+          _fetchConfig(),
+          _fetchPerformance(),
+          _fetchTrades(),
+          _fetchEquityCurve(),
+          _fetchNotifications(),
+        ]).then((_) {
+          _cacheState();
+          notifyListeners();
+        }).catchError((_) {});
+        return true;
+      }
+    } catch (e) {
+      debugPrint('restoreAccountByEmail failed: $e');
+    }
+    return false;
   }
 
   Future<bool> removeAccount(String identifier) async {

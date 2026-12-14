@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../theme.dart';
 import '../../widgets/holographic_overlay.dart';
 import '../../providers/device_provider.dart';
+import '../../providers/bot_provider.dart';
 import '../../services/security_service.dart';
 import '../home_screen.dart';
 import '../no_internet_screen.dart';
@@ -46,11 +47,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final device = context.read<DeviceProvider>();
-      // Only count as "shown" when an email already exists; otherwise keep
-      // welcome persistent until the user adds an email.
-      if (device.hasTradingEmail) {
-        device.markWelcomeShown();
-      }
+      // Prefill cached email; 24h "shown" timestamp is set when email is saved.
       if ((device.tradingEmail ?? '').isNotEmpty) {
         _emailCtrl.text = device.tradingEmail!;
       }
@@ -140,6 +137,12 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       return;
     }
 
+    // Old user: restore account mapping/state immediately (no reconnect/creds).
+    try {
+      await context.read<BotProvider>().restoreAccountByEmail(email);
+    } catch (_) {}
+
+    if (!context.mounted) return;
     setState(() => _checking = false);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const HomeScreen()),
