@@ -25,6 +25,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   String? _saveProgress;
   bool _checkedAccounts = false;
   bool _loadingAccounts = false;
+  bool _restoring = false;
   int _lastRestoreEpoch = -1;
   late AnimationController _pulseCtrl;
   late Animation<double> _pulseAnim;
@@ -74,6 +75,37 @@ class _SettingsScreenState extends State<SettingsScreen>
       _checkedAccounts = true;
     } finally {
       _loadingAccounts = false;
+    }
+  }
+
+  Future<void> _restoreExisting() async {
+    if (_restoring) return;
+    final email = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+    if (email.isEmpty) {
+      _snack('Account email missing. Please restart and enter your email first.');
+      return;
+    }
+    final bp = context.read<BotProvider>();
+    setState(() => _restoring = true);
+    try {
+      bp.resetRestoreForEmail(email);
+      final restored = await bp.restoreAccountByEmail(email);
+      if (!mounted) return;
+      if (restored) {
+        await _loadSavedAccounts(force: true);
+        if (!mounted) return;
+        _snack('Saved account restored');
+      } else {
+        _snack('No saved account found for this email. Add credentials to connect.');
+      }
+    } catch (e) {
+      if (mounted) {
+        _snack('Network error: could not restore the saved account.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _restoring = false);
+      }
     }
   }
 
@@ -275,7 +307,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _buildCredentialsSection(BotProvider bp, DeviceProvider device) {
-    final hasSaved = _hasSavedCredentials || device.credentialsSavedAt != null;
+    final hasSaved = _hasSavedCredentials;
 
     return AnimatedBuilder(
       animation: _pulseAnim,
@@ -335,6 +367,47 @@ class _SettingsScreenState extends State<SettingsScreen>
             ],
           ),
         ] else ...[
+          if (device.hasTradingEmail) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: kGold.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: kGold.withValues(alpha: 0.25)),
+              ),
+              child: Text(
+                'Already connected before? Restore the saved account for ${device.tradingEmail} without re-entering credentials.',
+                style: TextStyle(color: kGold, fontSize: 12, height: 1.3),
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _restoring ? null : hapt(_restoreExisting),
+                icon: _restoring
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: kGold),
+                      )
+                    : const Icon(Icons.restore, size: 15, color: kGold),
+                label: Text(
+                  _restoring ? 'Restoring...' : 'Restore Saved Account',
+                  style: const TextStyle(
+                      color: kGold, fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide(color: kGold.withValues(alpha: 0.5)),
+                  padding: const EdgeInsets.symmetric(vertical: 11),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           _field('API Key', _apiKeyCtrl),
           const SizedBox(height: 8),
           if (device.hasTradingEmail)
