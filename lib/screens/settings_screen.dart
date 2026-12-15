@@ -46,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _savedApiKey = acct['api_key'] as String?;
         _savedIdentifier = acct['identifier'] as String?;
         _hasSavedCredentials = true;
+        _isDemo = acct['demo'] == true;
         setState(() {});
       }
     } catch (e) {

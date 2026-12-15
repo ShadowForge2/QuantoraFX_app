@@ -96,6 +96,7 @@ class BotProvider extends ChangeNotifier {
   List<Map<String, dynamic>> get monthlyPeriods =>
       List<Map<String, dynamic>>.from(_subscription['monthly_periods'] ?? []);
   bool get hasNoAccounts => _subscription['error'] != null || _subscription['is_new'] == true;
+  bool get subscriptionKnown => _subscription.isNotEmpty && (_subscription.containsKey('can_trade') || _subscription.containsKey('demo'));
   bool get subscriptionBlocked => _subscriptionBlocked;
   bool get navigateToSubscription => _navigateToSubscription;
   List<NotificationItem> get notifications => _notifications;
@@ -537,6 +538,19 @@ class BotProvider extends ChangeNotifier {
   Future<void> _fetchSubscription() async {
     try {
       _subscription = await _get('/api/device/subscription');
+      // If account is demo, never keep stale trial-blocking state.
+      if (isDemo) {
+        _subscription = {
+          ..._subscription,
+          'demo': true,
+          'can_trade': true,
+          'trial_active': false,
+          'unpaid_fees': 0.0,
+          'current_month_fee': 0.0,
+          'due_amount': 0.0,
+        };
+        _subscriptionBlocked = false;
+      }
     } catch (e) {
       debugPrint('_fetchSubscription failed: $e');
     }
@@ -670,7 +684,7 @@ class BotProvider extends ChangeNotifier {
     await Future.wait([
       _fetchStateAndLogs(),
       _fetchTrades(),
-      _get('/api/device/subscription').then((d) => _subscription = d).catchError((e) { debugPrint('_tickLive subscription: $e'); return <String, dynamic>{}; }),
+      _fetchSubscription().catchError((e) { debugPrint('_tickLive subscription: $e'); }),
       _fetchPerformance().catchError((e) { debugPrint('_tickLive perf: $e'); return; }),
       _fetchEquityCurve().catchError((e) { debugPrint('_tickLive equity: $e'); }),
       _fetchNotifications().catchError((e) { debugPrint('_tickLive notifications: $e'); }),
@@ -679,7 +693,10 @@ class BotProvider extends ChangeNotifier {
 
     if (_tickCount % 6 == 0) _cacheState();
 
-    if (_botRunning && !isDemo && !hasNoAccounts && !canTrade && !_subscriptionBlocked) {
+    // Only enforce when subscription is explicitly known as LIVE + not tradeable.
+    // Never block demo or unknown state (prevents false "trial expired" on demo).
+    final knownLiveBlocked = subscriptionKnown && (_subscription['demo'] == false) && (_subscription['can_trade'] == false);
+    if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
       _subscriptionBlocked = true;
       addLog('Your free trial has ended. Please subscribe to continue trading.', level: 'WARNING');
       requestSubscription();
@@ -688,7 +705,7 @@ class BotProvider extends ChangeNotifier {
         addLog('Bot stopped automatically due to expired trial/subscription.', level: 'WARNING');
       }).catchError((e) { debugPrint('_tickLive stop: $e'); });
     }
-    if (_subscriptionBlocked && (isDemo || canTrade)) {
+    if (_subscriptionBlocked && (!knownLiveBlocked || isDemo)) {
       _subscriptionBlocked = false;
     }
 
@@ -785,7 +802,20 @@ class BotProvider extends ChangeNotifier {
         return false;
       }
       final demo = accts.isNotEmpty && accts.first['demo'] == true;
-      if (!demo && !canTrade) {
+      if (demo) {
+        // Demo is always free/unlimited; seed local state to avoid stale-block races.
+        _subscription = {
+          ..._subscription,
+          'demo': true,
+          'can_trade': true,
+          'trial_active': false,
+          'is_new': false,
+          'unpaid_fees': 0.0,
+          'current_month_fee': 0.0,
+          'due_amount': 0.0,
+        };
+        _subscriptionBlocked = false;
+      } else if (subscriptionKnown && !canTrade) {
         _startProgress = null;
         _subscriptionBlocked = true;
         addLog('Please subscribe to continue using the service.', level: 'WARNING');
@@ -971,6 +1001,21 @@ class BotProvider extends ChangeNotifier {
     try {
       await _delete('/api/device/accounts/$identifier');
       addLog('Removed: $identifier', level: 'WARNING');
+      // Clear local account-bound state to avoid stale live/demo leakage.
+      _state = null;
+      _recentTrades = [];
+      _performance = null;
+      _equityCurve = [];
+      _yearlyCurve = [];
+      _monthlyCurve = [];
+      _botRunning = false;
+      _subscription = {};
+      _subscriptionBlocked = false;
+      _navigateToSubscription = false;
+      _connectionError = null;
+      _connecting = false;
+      _dataLoaded = false;
+      notifyListeners();
       return true;
     } catch (e) {
       addLog('Failed to remove account: ${_networkError(e)}', level: 'ERROR');
