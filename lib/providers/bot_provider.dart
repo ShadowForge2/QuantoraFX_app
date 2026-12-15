@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1020,6 +1020,11 @@ class BotProvider extends ChangeNotifier {
         await _device.saveCredentialsTimestamp();
         addLog(res['already_saved'] == true ? 'Account already saved: $ident' : 'Account saved: $ident', level: 'TRADE');
         _markAccountReady(ident);
+        if (res['auto_started'] == true) {
+          addLog('Bot auto-started after restore.', level: 'INFO');
+        } else if (res['already_running'] == true) {
+          addLog('Bot is already running for this account.', level: 'INFO');
+        }
         await _fetchState();
         await _fetchEmailPrefs();
         _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
@@ -1122,6 +1127,11 @@ class BotProvider extends ChangeNotifier {
       if (res['account'] != null) {
         addLog('Account restored for $ident', level: 'INFO');
         _markAccountReady(ident);
+        if (res['auto_started'] == true) {
+          addLog('Bot auto-started after restore.', level: 'INFO');
+        } else if (res['already_running'] == true) {
+          addLog('Bot is already running for this account.', level: 'INFO');
+        }
         await _fetchAll(force: true);
         return true;
       }
@@ -1274,3 +1284,5 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
+

@@ -52,8 +52,22 @@ class TradeTile extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(width: 8),
-                Text(trade.id, style: const TextStyle(color: kTextSecondary, fontSize: 11)),
-                const Spacer(),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        trade.id,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: const TextStyle(color: kTextSecondary, fontSize: 11),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
                 Text(
                   '\$${trade.pnl.toStringAsFixed(2)}',
                   style: TextStyle(color: pnlColor, fontWeight: FontWeight.bold, fontSize: 15),
