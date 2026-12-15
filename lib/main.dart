@@ -165,6 +165,23 @@ class QuantorafxApp extends StatelessWidget {
           ),
           useMaterial3: true,
         ),
+        builder: (context, child) {
+          final content = child ?? const SizedBox.shrink();
+          return LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth <= 700) return content;
+              return ColoredBox(
+                color: kDarkBg,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 520),
+                    child: ClipRect(child: content),
+                  ),
+                ),
+              );
+            },
+          );
+        },
         home: const AppEntry(),
       ),
     );

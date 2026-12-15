@@ -926,19 +926,45 @@ class BotProvider extends ChangeNotifier {
     _connectionError = null;
     _connecting = true;
     notifyListeners();
-    addLog('Saving account: $identifier');
+    final ident = identifier.trim().toLowerCase();
+    addLog('Saving account: $ident');
     if (!_backendReady) {
       await _resolveUrl();
     }
     try {
       addLog('Connecting to $baseUrl...');
-      await _postLong('/api/device/accounts', {
+      final res = await _postLong('/api/device/accounts', {
         'api_key': apiKey,
-        'identifier': identifier,
+        'identifier': ident,
         'password': password,
         'demo': demo,
       });
+      if (res['success'] == true) {
+        await _device.saveCredentialsTimestamp();
+        addLog(res['already_saved'] == true ? 'Account already saved: $ident' : 'Account saved: $ident', level: 'TRADE');
+        await _fetchState();
+        await _fetchEmailPrefs();
+        _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
+        _connecting = false;
+        notifyListeners();
+        return null;
+      }
     } catch (e) {
+      // Save endpoint may complete server-side but the response can be lost on slow networks.
+      try {
+        final accounts = await getAccounts();
+        final match = accounts.any((a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident);
+        if (match) {
+          await _device.saveCredentialsTimestamp();
+          addLog('Account saved (confirmed): $ident', level: 'TRADE');
+          await _fetchState();
+          await _fetchEmailPrefs();
+          _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
+          _connecting = false;
+          notifyListeners();
+          return null;
+        }
+      } catch (_) {}
       _connecting = false;
       final clean = _networkError(e);
       addLog('Failed to save account: $clean', level: 'ERROR');
@@ -946,14 +972,11 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
       return clean;
     }
-    await _device.saveCredentialsTimestamp();
-    addLog('Account saved: $identifier', level: 'TRADE');
-    await _fetchState();
-    await _fetchEmailPrefs();
-    _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
     _connecting = false;
+    const msg = 'Failed to save account. Please try again.';
+    _connectionError = msg;
     notifyListeners();
-    return null;
+    return msg;
   }
 
   Future<void> resolveEmailPermissionPending() async {
