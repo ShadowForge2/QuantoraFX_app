@@ -23,6 +23,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _isEditing = false;
   bool _saving = false;
   String? _saveProgress;
+  bool _checkedAccounts = false;
+  bool _loadingAccounts = false;
   late AnimationController _pulseCtrl;
   late Animation<double> _pulseAnim;
 
@@ -34,23 +36,44 @@ class _SettingsScreenState extends State<SettingsScreen>
     _pulseAnim = Tween<double>(begin: 1.0, end: 0.0).animate(
       CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut),
     );
-    _loadSavedAccounts();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bp = context.watch<BotProvider>();
+    // Auto-load when provider is ready, and retry after connect/restore/disconnect changes.
+    final shouldCheck = !_loadingAccounts && (!_checkedAccounts || (!_hasSavedCredentials && bp.dataLoaded) || (_hasSavedCredentials && bp.hasNoAccounts));
+    if (shouldCheck) {
+      _loadSavedAccounts();
+    }
   }
 
   Future<void> _loadSavedAccounts() async {
+    if (_loadingAccounts) return;
+    _loadingAccounts = true;
     final bp = context.read<BotProvider>();
     try {
       final accts = await bp.getAccounts();
-      if (accts.isNotEmpty && mounted) {
+      if (!mounted) return;
+      if (accts.isNotEmpty) {
         final acct = accts.first;
         _savedApiKey = acct['api_key'] as String?;
         _savedIdentifier = acct['identifier'] as String?;
         _hasSavedCredentials = true;
         _isDemo = acct['demo'] == true;
-        setState(() {});
+      } else {
+        _hasSavedCredentials = false;
+        _savedApiKey = null;
+        _savedIdentifier = null;
       }
+      _checkedAccounts = true;
+      setState(() {});
     } catch (e) {
       debugPrint('_loadSavedAccounts failed: $e');
+      _checkedAccounts = true;
+    } finally {
+      _loadingAccounts = false;
     }
   }
 
@@ -203,6 +226,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       onRefresh: () async {
         final bp = context.read<BotProvider>();
         await bp.refresh();
+        _checkedAccounts = false;
+        await _loadSavedAccounts();
       },
       child: ListView(
         padding: const EdgeInsets.all(16),
@@ -276,14 +301,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: _buildSection('Capital.com Credentials', [
         _apiHelpTile(),
         const SizedBox(height: 8),
-        if (device.loading && !hasSaved && !device.hasTradingEmail) ...[
+                if ((device.loading || _loadingAccounts || (!hasSaved && !_checkedAccounts)) && !_isEditing) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
               children: [
                 const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kGold)),
                 const SizedBox(width: 10),
-                Text('Loading account…', style: TextStyle(color: kTextSecondary, fontSize: 13)),
+                Text('Loading account...', style: TextStyle(color: kTextSecondary, fontSize: 13)),
               ],
             ),
           ),
