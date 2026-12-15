@@ -25,6 +25,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   String? _saveProgress;
   bool _checkedAccounts = false;
   bool _loadingAccounts = false;
+  int _lastRestoreEpoch = -1;
   late AnimationController _pulseCtrl;
   late Animation<double> _pulseAnim;
 
@@ -42,19 +43,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final bp = context.watch<BotProvider>();
-    // Auto-load when provider is ready, and retry after connect/restore/disconnect changes.
-    final shouldCheck = !_loadingAccounts && (!_checkedAccounts || (!_hasSavedCredentials && bp.dataLoaded) || (_hasSavedCredentials && bp.hasNoAccounts));
-    if (shouldCheck) {
+    if (_lastRestoreEpoch == -1 || _lastRestoreEpoch != bp.restoreEpoch) {
+      _lastRestoreEpoch = bp.restoreEpoch;
       _loadSavedAccounts();
     }
   }
 
-  Future<void> _loadSavedAccounts() async {
+  Future<void> _loadSavedAccounts({bool force = false}) async {
     if (_loadingAccounts) return;
     _loadingAccounts = true;
     final bp = context.read<BotProvider>();
     try {
-      final accts = await bp.getAccounts();
+      final accts = await bp.getAccounts(force: force);
       if (!mounted) return;
       if (accts.isNotEmpty) {
         final acct = accts.first;
@@ -220,14 +220,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       });
     }
 
-    final symbol = bp.state?.symbol ?? '--';
-
     return RefreshIndicator(
       onRefresh: () async {
         final bp = context.read<BotProvider>();
         await bp.refresh();
         _checkedAccounts = false;
-        await _loadSavedAccounts();
+        await _loadSavedAccounts(force: true);
       },
       child: ListView(
         padding: const EdgeInsets.all(16),

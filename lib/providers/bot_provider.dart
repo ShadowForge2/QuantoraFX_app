@@ -55,6 +55,23 @@ class BotProvider extends ChangeNotifier {
   EmailPrefs _emailPrefs = const EmailPrefs();
   bool _emailPermissionPending = false;
 
+  static const _maxRestoreAttempts = 3;
+
+  int _restoreAttempts = 0;
+  String? _lastRestoreEmail;
+  String? _restoredEmail;
+  bool _restoreSucceededThisSession = false;
+  bool _restoreLimitLogged = false;
+  int _restoreEpoch = 0;
+  Future<bool>? _restoreInFlight;
+
+  Future<void>? _fetchAllInFlight;
+  bool _initialDataLoadedThisSession = false;
+
+  List<Map<String, dynamic>>? _accountsCache;
+  bool _accountsCacheValid = false;
+  Future<List<Map<String, dynamic>>>? _accountsInFlight;
+
   static const _configKey = 'saved_bot_config';
   static const _cachePrefix = 'bp_cache_';
 
@@ -81,6 +98,7 @@ class BotProvider extends ChangeNotifier {
   List<LogEntry> get logs => _logs;
   bool get loading => _loading;
   bool get dataLoaded => _dataLoaded;
+  int get restoreEpoch => _restoreEpoch;
   bool get botRunning => _botRunning;
   Map<String, dynamic> get subscription => _subscription;
   bool get canTrade => _subscription['can_trade'] == true;
@@ -368,7 +386,7 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
-    await _fetchAll();
+    await _fetchAll(force: true);
   }
 
   void _subscribeRealtimeNotifications({int attempt = 0}) {
@@ -419,11 +437,29 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _fetchAll() async {
+  Future<void> _fetchAll({bool force = false}) {
+    if (!force && _initialDataLoadedThisSession && _dataLoaded) {
+      return Future.value();
+    }
+    if (!force) {
+      final inFlight = _fetchAllInFlight;
+      if (inFlight != null) return inFlight;
+    }
+    final future = _fetchAllNow();
+    if (!force) {
+      _fetchAllInFlight = future;
+    }
+    return future.whenComplete(() {
+      if (!force) _fetchAllInFlight = null;
+    });
+  }
+
+  Future<void> _fetchAllNow() async {
     await _fetchState();
     _loading = false;
-    _cacheState();
     _dataLoaded = true;
+    _initialDataLoadedThisSession = true;
+    _cacheState();
     notifyListeners();
 
     await Future.wait([
@@ -437,6 +473,7 @@ class BotProvider extends ChangeNotifier {
       _fetchEmailPrefs(),
     ]);
     _cacheState();
+    notifyListeners();
   }
 
   Future<void> _fetchEmailPrefs() async {
@@ -921,9 +958,44 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<Map<String, dynamic>>> getAccounts() async {
+  Future<List<Map<String, dynamic>>> getAccounts({bool force = false}) async {
+    if (force) _invalidateAccountsCache();
+    final cached = _accountsCache;
+    if (_accountsCacheValid && cached != null) {
+      return List<Map<String, dynamic>>.from(cached);
+    }
+    final inFlight = _accountsInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _fetchAccounts();
+    _accountsInFlight = future;
+    try {
+      final accounts = await future;
+      _accountsCache = accounts;
+      _accountsCacheValid = true;
+      return List<Map<String, dynamic>>.from(accounts);
+    } finally {
+      _accountsInFlight = null;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _fetchAccounts() async {
     final data = await _get('/api/device/accounts');
     return List<Map<String, dynamic>>.from(data['accounts'] ?? []);
+  }
+
+  void _invalidateAccountsCache() {
+    _accountsCache = null;
+    _accountsCacheValid = false;
+  }
+
+  void _markAccountReady(String ident) {
+    _invalidateAccountsCache();
+    _lastRestoreEmail = ident;
+    _restoredEmail = ident;
+    _restoreSucceededThisSession = true;
+    _restoreAttempts = 0;
+    _restoreLimitLogged = false;
+    _restoreEpoch++;
   }
 
   Future<String?> addAccount(
@@ -947,6 +1019,7 @@ class BotProvider extends ChangeNotifier {
       if (res['success'] == true) {
         await _device.saveCredentialsTimestamp();
         addLog(res['already_saved'] == true ? 'Account already saved: $ident' : 'Account saved: $ident', level: 'TRADE');
+        _markAccountReady(ident);
         await _fetchState();
         await _fetchEmailPrefs();
         _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
@@ -962,6 +1035,7 @@ class BotProvider extends ChangeNotifier {
         if (match) {
           await _device.saveCredentialsTimestamp();
           addLog('Account saved (confirmed): $ident', level: 'TRADE');
+          _markAccountReady(ident);
           await _fetchState();
           await _fetchEmailPrefs();
           _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
@@ -991,9 +1065,55 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
+  void resetRestoreForEmail(String email) {
+    final ident = email.trim().toLowerCase();
+    if (ident.isEmpty) return;
+    if (_lastRestoreEmail != ident) {
+      _restoredEmail = null;
+      _restoreSucceededThisSession = false;
+    }
+    _lastRestoreEmail = ident;
+    _restoreAttempts = 0;
+    _restoreLimitLogged = false;
+  }
+
   Future<bool> restoreAccountByEmail(String email) async {
     final ident = email.trim().toLowerCase();
     if (ident.isEmpty) return false;
+    if (_restoreSucceededThisSession && _restoredEmail == ident) {
+      await _fetchAll();
+      return true;
+    }
+    final inFlight = _restoreInFlight;
+    if (inFlight != null) return inFlight;
+    if (_lastRestoreEmail != ident) {
+      _lastRestoreEmail = ident;
+      _restoredEmail = null;
+      _restoreSucceededThisSession = false;
+      _restoreAttempts = 0;
+      _restoreLimitLogged = false;
+    }
+    if (_restoreAttempts >= _maxRestoreAttempts) {
+      if (!_restoreLimitLogged) {
+        _restoreLimitLogged = true;
+        addLog(
+            'Account restore paused after $_maxRestoreAttempts attempts. Sign in again to retry.',
+            level: 'WARNING');
+        notifyListeners();
+      }
+      return false;
+    }
+    _restoreAttempts++;
+    final future = _restoreAccountByEmailOnce(ident);
+    _restoreInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_restoreInFlight, future)) _restoreInFlight = null;
+    }
+  }
+
+  Future<bool> _restoreAccountByEmailOnce(String ident) async {
     if (!_backendReady) {
       await _resolveUrl();
     }
@@ -1001,26 +1121,14 @@ class BotProvider extends ChangeNotifier {
       final res = await _post('/api/device/accounts/restore', {'identifier': ident});
       if (res['account'] != null) {
         addLog('Account restored for $ident', level: 'INFO');
-        await _fetchState();
-        await _fetchEmailPrefs();
-        _dataLoaded = true;
-        notifyListeners();
-        Future.wait([
-          _fetchLogs(),
-          _fetchSubscription(),
-          _fetchConfig(),
-          _fetchPerformance(),
-          _fetchTrades(),
-          _fetchEquityCurve(),
-          _fetchNotifications(),
-        ]).then((_) {
-          _cacheState();
-          notifyListeners();
-        }).catchError((_) {});
+        _markAccountReady(ident);
+        await _fetchAll(force: true);
         return true;
       }
+      addLog('No saved account found for $ident', level: 'WARNING');
     } catch (e) {
       debugPrint('restoreAccountByEmail failed: $e');
+      addLog('Account restore failed: ${_networkError(e)}', level: 'ERROR');
     }
     return false;
   }
@@ -1029,6 +1137,13 @@ class BotProvider extends ChangeNotifier {
     try {
       await _delete('/api/device/accounts/$identifier');
       addLog('Removed: $identifier', level: 'WARNING');
+      _invalidateAccountsCache();
+      _lastRestoreEmail = null;
+      _restoredEmail = null;
+      _restoreSucceededThisSession = false;
+      _restoreAttempts = 0;
+      _restoreLimitLogged = false;
+      _restoreEpoch++;
       // Clear local account-bound state to avoid stale live/demo leakage.
       _state = null;
       _recentTrades = [];

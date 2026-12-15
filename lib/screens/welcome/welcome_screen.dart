@@ -139,7 +139,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     // Old user: restore account mapping/state immediately (no reconnect/creds).
     try {
-      await context.read<BotProvider>().restoreAccountByEmail(email);
+      final bot = context.read<BotProvider>();
+      bot.resetRestoreForEmail(email);
+      await bot.restoreAccountByEmail(email);
     } catch (_) {}
 
     if (!context.mounted) return;
