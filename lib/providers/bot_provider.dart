@@ -371,7 +371,7 @@ class BotProvider extends ChangeNotifier {
     await _fetchAll();
   }
 
-  void _subscribeRealtimeNotifications() {
+  void _subscribeRealtimeNotifications({int attempt = 0}) {
     _realtimeChannel?.unsubscribe();
     try {
       final client = Supabase.instance.client;
@@ -410,7 +410,12 @@ class BotProvider extends ChangeNotifier {
           )
           .subscribe();
     } catch (e) {
-      debugPrint('_subscribeRealtimeNotifications failed: $e');
+      debugPrint('_subscribeRealtimeNotifications failed (attempt $attempt): $e');
+      if (attempt < 6) {
+        Future.delayed(Duration(seconds: 1 + attempt), () {
+          if (_initialized) _subscribeRealtimeNotifications(attempt: attempt + 1);
+        });
+      }
     }
   }
 

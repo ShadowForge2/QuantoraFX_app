@@ -24,6 +24,15 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   } catch (_) {}
 }
 
+Future<void> _initSupabase() async {
+  try {
+    await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey)
+        .timeout(const Duration(seconds: 8));
+  } catch (e) {
+    debugPrint('Supabase init failed: $e');
+  }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -68,11 +77,10 @@ void main() async {
     }
   }
 
-  try {
-    await Supabase.initialize(url: _supabaseUrl, anonKey: _supabaseAnonKey)
-        .timeout(const Duration(seconds: 8));
-  } catch (e) {
-    debugPrint('Supabase init failed: $e');
+  if (kIsWeb) {
+    unawaited(_initSupabase());
+  } else {
+    await _initSupabase();
   }
 
   if (!kIsWeb) {
@@ -119,7 +127,7 @@ class QuantorafxApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => DeviceProvider()..init()),
+        ChangeNotifierProvider(create: (_) => DeviceProvider()),
         ChangeNotifierProxyProvider<DeviceProvider, BotProvider>(
           create: (ctx) => BotProvider(ctx.read<DeviceProvider>()),
           update: (ctx, device, prev) => prev!,

@@ -1,10 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/security_service.dart';
 import '../utils/app_constants.dart';
-import '../utils/platform_info.dart';
 
 class DeviceProvider extends ChangeNotifier {
   String? _deviceId;
@@ -74,7 +74,7 @@ class DeviceProvider extends ChangeNotifier {
   Future<void> _bootstrap() async {
     final sec = SecurityService.instance;
     try {
-      final cached = await sec.getTradingEmail();
+      final cached = await sec.getTradingEmail().timeout(const Duration(seconds: 3));
       if ((cached ?? '').trim().isNotEmpty) {
         _tradingEmail = cached!.trim().toLowerCase();
         // Show the connected state immediately while the full init runs.
@@ -92,6 +92,18 @@ class DeviceProvider extends ChangeNotifier {
       _loading = true;
       notifyListeners();
     }
+    try {
+      await _loadState().timeout(const Duration(seconds: 8));
+    } catch (e) {
+      debugPrint('DeviceProvider init failed: $e');
+    } finally {
+      _deviceId ??= _generateFingerprint();
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _loadState() async {
     final sec = SecurityService.instance;
     final prefs = await SharedPreferences.getInstance();
 
@@ -125,9 +137,6 @@ class DeviceProvider extends ChangeNotifier {
     _tutorialSeen = prefs.getBool(_tutorialSeenKey) ?? false;
 
     _tradingEmail = await sec.getTradingEmail();
-
-    _loading = false;
-    notifyListeners();
   }
 
   Future<void> saveCredentialsTimestamp() async {

@@ -18,6 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="QuantoraFX autonomous trading terminal.">
   <meta name="theme-color" content="#D4AF37">
@@ -38,22 +41,36 @@
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow-x: hidden; background: #0B0F19; }
     body { overscroll-behavior-x: none; }
   </style>
-  <script src="https://js.paystack.co/v1/inline.js"></script>
   <script>
-    function paystackInline(accessCode, onSuccessCallback, onCancelCallback) {
-      PaystackPop.setup({
-        access_code: accessCode,
-        onSuccess: function(transaction) {
-          if (onSuccessCallback) onSuccessCallback(transaction.reference);
-        },
-        onCancel: function() {
-          if (onCancelCallback) onCancelCallback();
-        },
-        onError: function(error) {
-          console.error('Paystack error:', error);
-        }
-      });
-    }
+    window.paystackInline = function(accessCode, onSuccessCallback, onCancelCallback) {
+      var start = function() {
+        PaystackPop.setup({
+          access_code: accessCode,
+          onSuccess: function(transaction) {
+            if (onSuccessCallback) onSuccessCallback(transaction.reference);
+          },
+          onCancel: function() {
+            if (onCancelCallback) onCancelCallback();
+          },
+          onError: function(error) {
+            console.error('Paystack error:', error);
+          }
+        });
+      };
+      if (window.PaystackPop) {
+        start();
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = 'https://js.paystack.co/v1/inline.js';
+      s.async = true;
+      s.onload = start;
+      s.onerror = function() {
+        console.error('Paystack script failed to load');
+        if (onCancelCallback) onCancelCallback();
+      };
+      document.head.appendChild(s);
+    };
   </script>
 </head>
 <body>
@@ -93,6 +110,62 @@
       if (root) root.remove();
     });
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    (function() {
+      var APP_VERSION = 'qfx-20261215-1';
+      var KEY = 'qfx_web_build';
+      var last = null;
+      var stored = false;
+      try {
+        last = localStorage.getItem(KEY);
+        localStorage.setItem(KEY, APP_VERSION);
+        stored = true;
+      } catch (e) {}
+      if (!stored) {
+        try {
+          last = sessionStorage.getItem(KEY);
+          sessionStorage.setItem(KEY, APP_VERSION);
+        } catch (e2) {
+          try {
+            last = window.name === KEY ? APP_VERSION : null;
+            window.name = KEY;
+          } catch (e3) {}
+        }
+      }
+      function loadFlutter() {
+        var s = document.createElement('script');
+        s.src = 'flutter_bootstrap.js';
+        s.async = true;
+        document.body.appendChild(s);
+      }
+      if (last !== APP_VERSION) {
+        var jobs = [];
+        if ('serviceWorker' in navigator) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function(regs) {
+            return Promise.all(regs.map(function(reg) { return reg.unregister(); }));
+          }).catch(function() {}));
+        }
+        if (window.caches && caches.keys) {
+          jobs.push(caches.keys().then(function(keys) {
+            return Promise.all(keys.map(function(key) { return caches.delete(key); }));
+          }).catch(function() {}));
+        }
+        Promise.all(jobs).then(function() { window.location.reload(); }, function() { window.location.reload(); });
+        return;
+      }
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function() {
+          navigator.serviceWorker.ready.then(function(reg) { return reg.update(); }).catch(function() {});
+          navigator.serviceWorker.addEventListener('controllerchange', function() {
+            if (!window.__qfxReloaded) {
+              window.__qfxReloaded = true;
+              window.location.reload();
+            }
+          });
+        });
+      }
+      loadFlutter();
+    })();
+  </script>
 </body>
 </html>
