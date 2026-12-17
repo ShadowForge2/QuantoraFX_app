@@ -1135,10 +1135,34 @@ class BotProvider extends ChangeNotifier {
         await _fetchAll(force: true);
         return true;
       }
+
+      final accounts = await _fetchAccounts(force: true);
+      final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
+            (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
+            orElse: () => <String, dynamic>{},
+          );
+      if (existing.isNotEmpty) {
+        addLog('Account ready for $ident', level: 'INFO');
+        _markAccountReady(ident);
+        await _fetchAll(force: true);
+        return true;
+      }
       addLog('No saved account found for $ident', level: 'WARNING');
     } catch (e) {
       debugPrint('restoreAccountByEmail failed: $e');
       addLog('Account restore failed: ${_networkError(e)}', level: 'ERROR');
+      try {
+        final accounts = await _fetchAccounts(force: true);
+        final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
+              (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
+              orElse: () => <String, dynamic>{},
+            );
+        if (existing.isNotEmpty) {
+          _markAccountReady(ident);
+          await _fetchAll(force: true);
+          return true;
+        }
+      } catch (_) {}
     }
     return false;
   }
