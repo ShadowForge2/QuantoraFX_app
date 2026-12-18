@@ -433,12 +433,11 @@ class _ControlsScreenState extends State<ControlsScreen> {
             Text('Disconnect Account', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
           ],
         ),
-        content: Text(
-          'This will stop the bot, close any open positions, and unlink '
-          '$identifier from this device.\n\n'
-          'Your subscription and history stay with your account, so you can '
-          'reconnect later.',
-          style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+        content: const Text(
+          'This signs you out on this device only.\n\n'
+          'Your account, bot, and trading history stay safe. '
+          'You can sign in again with the same email to continue where you left off.',
+          style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
         ),
         actions: [
           TextButton(
@@ -454,22 +453,11 @@ class _ControlsScreenState extends State<ControlsScreen> {
     );
     if (confirmed != true) return;
 
-    if (bp.botRunning) {
-      await bp.closeAllPositions();
-      final err = await bp.stopBot();
-      if (err != null && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(err, style: const TextStyle(color: Colors.white))),
-        );
-        return;
-      }
-    }
-
     final ok = await bp.removeAccount(identifier);
     if (!ok) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to disconnect account.')),
+          const SnackBar(content: Text('Could not disconnect right now. Please try again.')),
         );
       }
       return;
@@ -480,7 +468,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
       await bp.refresh();
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Account disconnected.')),
+          const SnackBar(content: Text('Disconnected on this device.')),
         );
       }
     }

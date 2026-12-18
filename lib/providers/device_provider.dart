@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -188,17 +188,22 @@ class DeviceProvider extends ChangeNotifier {
   }
 
   Future<void> clearTradingEmail() async {
-    // Disconnect: detach account/credentials state from this browser but keep email.
+    // Disconnect/logout on this device only: clear local email/credentials state.
+    // Account data and bot state remain on backend and can be restored by email.
     _loading = false;
     await SecurityService.instance.setCredsSavedAt('');
     await SecurityService.instance.setBotStarted('false');
     await SecurityService.instance.setAccountTied('false');
+    await SecurityService.instance.setTradingEmail('');
     _credentialsSavedAt = null;
     _botStartedOnce = false;
     _accountTied = false;
     _accountDetached = true;
+    _tradingEmail = null;
+    _lastWelcomeAt = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_accountDetachedKey, true);
+    await prefs.remove(_lastWelcomeKey);
     notifyListeners();
   }
 
@@ -226,3 +231,4 @@ class DeviceProvider extends ChangeNotifier {
     return hash;
   }
 }
+

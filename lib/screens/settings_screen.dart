@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
 import '../providers/bot_provider.dart';
@@ -82,7 +82,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (_restoring) return;
     final email = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
     if (email.isEmpty) {
-      _snack('Account email missing. Please restart and enter your email first.');
+      _snack('Enter your account email to continue.');
       return;
     }
     final bp = context.read<BotProvider>();
@@ -94,13 +94,13 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (restored) {
         await _loadSavedAccounts(force: true);
         if (!mounted) return;
-        _snack('Saved account restored');
+        _snack('Account restored.');
       } else {
-        _snack('No saved account found for this email. Add credentials to connect.');
+        _snack('Could not restore this account right now. Please try again.');
       }
     } catch (e) {
       if (mounted) {
-        _snack('Network error: could not restore the saved account.');
+        _snack('Could not restore this account right now. Please try again.');
       }
     } finally {
       if (mounted) {
@@ -348,7 +348,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           _readOnlyField('Account',
               device.tradingEmail ?? _savedIdentifier ?? '--'),
           const SizedBox(height: 8),
-          _readOnlyField('Password', '••••••••'),
+          _readOnlyField('Password', 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -683,8 +683,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   String _masked(String value) {
-    if (value.length <= 6) return '••••••';
-    return '${value.substring(0, 3)}••••${value.substring(value.length - 3)}';
+    if (value.length <= 6) return 'â€¢â€¢â€¢â€¢â€¢â€¢';
+    return '${value.substring(0, 3)}â€¢â€¢â€¢â€¢${value.substring(value.length - 3)}';
   }
 
   Widget _buildSection(String title, List<Widget> children) {
@@ -879,7 +879,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 10),
             _helpStep('2', 'Log in to your account.'),
             const SizedBox(height: 10),
-            _helpStep('3', 'Go to Settings → API integrations.'),
+            _helpStep('3', 'Go to Settings â†’ API integrations.'),
             const SizedBox(height: 10),
             _helpStep('4', 'Tap Generate API key.'),
             const SizedBox(height: 10),
@@ -972,3 +972,5 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 }
+
+

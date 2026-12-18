@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1147,10 +1147,10 @@ class BotProvider extends ChangeNotifier {
         await _fetchAll(force: true);
         return true;
       }
-      addLog('No saved account found for $ident', level: 'WARNING');
+      addLog('No saved account found for this email.', level: 'WARNING');
     } catch (e) {
       debugPrint('restoreAccountByEmail failed: $e');
-      addLog('Account restore failed: ${_networkError(e)}', level: 'ERROR');
+      addLog('Account restore failed. Please try again.', level: 'ERROR');
       try {
         final accounts = await getAccounts(force: true);
         final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
@@ -1308,6 +1308,8 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
+
 
 
 
