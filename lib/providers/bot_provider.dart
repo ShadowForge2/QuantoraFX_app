@@ -1042,12 +1042,15 @@ class BotProvider extends ChangeNotifier {
     }
 
     Object? lastError;
-    for (int attempt = 0; attempt < 2; attempt++) {
+    try { await _get('/api/device/status'); } catch (_) { await _resolveUrl(); }
+    for (int attempt = 0; attempt < 3; attempt++) {
       try {
         if (attempt > 0) {
           await _resolveUrl();
+          addLog('Retrying account save...');
+        } else {
+          addLog('Connecting to $baseUrl...');
         }
-        addLog(attempt == 0 ? 'Connecting to $baseUrl...' : 'Retrying account save...');
         final res = await _postLong('/api/device/accounts', {
           'api_key': apiKey,
           'identifier': ident,
@@ -1065,7 +1068,6 @@ class BotProvider extends ChangeNotifier {
         lastError = Exception(res['error']?.toString() ?? 'Failed to save account.');
       } catch (e) {
         lastError = e;
-        // Save endpoint may complete server-side but the response can be lost on slow networks.
         final msg = e.toString().toLowerCase();
         final transient = e is TimeoutException ||
             msg.contains('timed out') ||
@@ -1074,17 +1076,20 @@ class BotProvider extends ChangeNotifier {
             msg.contains('failed host lookup') ||
             msg.contains('failed to fetch') ||
             msg.contains('networkerror') ||
-            msg.contains('xmlhttprequest');
-        for (int i = 0; i < (transient ? 4 : 1); i++) {
+            msg.contains('xmlhttprequest') ||
+            msg.contains('connection');
+        // Save may have completed server-side but response was lost.
+        for (int i = 0; i < (transient ? 6 : 1); i++) {
           if (await confirmSaved()) {
             await afterSave(alreadySaved: true, confirmed: true);
             return null;
           }
-          if (transient && i < 3) {
-            await Future.delayed(Duration(seconds: 2 + i));
+          if (transient && i < 5) {
+            await Future.delayed(Duration(seconds: 2 + (i > 2 ? 2 : 0)));
           }
         }
-        if (attempt == 0 && transient) {
+        if (attempt < 2 && transient) {
+          await Future.delayed(const Duration(seconds: 2));
           continue;
         }
       }
