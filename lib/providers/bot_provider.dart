@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1008,59 +1008,90 @@ class BotProvider extends ChangeNotifier {
     if (!_backendReady) {
       await _resolveUrl();
     }
-    try {
-      addLog('Connecting to $baseUrl...');
-      final res = await _postLong('/api/device/accounts', {
-        'api_key': apiKey,
-        'identifier': ident,
-        'password': password,
-        'demo': demo,
-      });
-      if (res['success'] == true) {
-        await _device.saveCredentialsTimestamp();
-        addLog(res['already_saved'] == true ? 'Account already saved: $ident' : 'Account saved: $ident', level: 'TRADE');
-        _markAccountReady(ident);
-        if (res['auto_started'] == true) {
-          addLog('Bot auto-started after restore.', level: 'INFO');
-        } else if (res['already_running'] == true) {
-          addLog('Bot is already running for this account.', level: 'INFO');
-        }
-        await _fetchState();
-        await _fetchEmailPrefs();
-        _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
-        _connecting = false;
-        notifyListeners();
-        return null;
-      }
-    } catch (e) {
-      // Save endpoint may complete server-side but the response can be lost on slow networks.
+
+    Future<bool> confirmSaved() async {
       try {
-        final accounts = await getAccounts();
-        final match = accounts.any((a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident);
-        if (match) {
-          await _device.saveCredentialsTimestamp();
-          addLog('Account saved (confirmed): $ident', level: 'TRADE');
-          _markAccountReady(ident);
-          await _fetchState();
-          await _fetchEmailPrefs();
-          _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
-          _connecting = false;
-          notifyListeners();
+        final accounts = await getAccounts(force: true);
+        return accounts.any((a) =>
+            (a['identifier'] ?? '').toString().trim().toLowerCase() == ident);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    Future<void> afterSave({required bool alreadySaved, bool autoStarted = false, bool alreadyRunning = false, bool confirmed = false}) async {
+      await _device.saveCredentialsTimestamp();
+      addLog(
+        confirmed
+            ? 'Account saved (confirmed): $ident'
+            : (alreadySaved ? 'Account already saved: $ident' : 'Account saved: $ident'),
+        level: 'TRADE',
+      );
+      _markAccountReady(ident);
+      if (autoStarted) {
+        addLog('Bot auto-started after restore.', level: 'INFO');
+      } else if (alreadyRunning) {
+        addLog('Bot is already running for this account.', level: 'INFO');
+      }
+      try { await _fetchState(); } catch (_) {}
+      try { await _fetchEmailPrefs(); } catch (_) {}
+      _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
+      _connecting = false;
+      notifyListeners();
+    }
+
+    Object? lastError;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        addLog(attempt == 0 ? 'Connecting to $baseUrl...' : 'Retrying account save...');
+        final res = await _postLong('/api/device/accounts', {
+          'api_key': apiKey,
+          'identifier': ident,
+          'password': password,
+          'demo': demo,
+        });
+        if (res['success'] == true) {
+          await afterSave(
+            alreadySaved: res['already_saved'] == true,
+            autoStarted: res['auto_started'] == true,
+            alreadyRunning: res['already_running'] == true,
+          );
           return null;
         }
-      } catch (_) {}
-      _connecting = false;
-      final clean = _networkError(e);
-      addLog('Failed to save account: $clean', level: 'ERROR');
-      _connectionError = clean;
-      notifyListeners();
-      return clean;
+        lastError = Exception(res['error']?.toString() ?? 'Failed to save account.');
+      } catch (e) {
+        lastError = e;
+        // Save endpoint may complete server-side but the response can be lost on slow networks.
+        if (await confirmSaved()) {
+          await afterSave(alreadySaved: true, confirmed: true);
+          return null;
+        }
+        final msg = e.toString().toLowerCase();
+        final transient = e is TimeoutException ||
+            msg.contains('timed out') ||
+            msg.contains('clientexception') ||
+            msg.contains('socketexception') ||
+            msg.contains('failed host lookup');
+        if (attempt == 0 && transient) {
+          await Future.delayed(const Duration(seconds: 1));
+          if (await confirmSaved()) {
+            await afterSave(alreadySaved: true, confirmed: true);
+            return null;
+          }
+          continue;
+        }
+      }
     }
+
     _connecting = false;
-    const msg = 'Failed to save account. Please try again.';
-    _connectionError = msg;
+    final Object? err = lastError;
+    final clean = err == null
+        ? 'Failed to save account. Please try again.'
+        : _networkError(err);
+    addLog('Failed to save account: $clean', level: 'ERROR');
+    _connectionError = clean;
     notifyListeners();
-    return msg;
+    return clean;
   }
 
   Future<void> resolveEmailPermissionPending() async {
@@ -1308,6 +1339,11 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
+
+
+
+
 
 
 
