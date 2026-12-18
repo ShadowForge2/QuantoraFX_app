@@ -175,12 +175,23 @@ class DeviceProvider extends ChangeNotifier {
     final normalized = email.trim().toLowerCase();
     final ok = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(normalized);
     if (!ok) return 'Enter a valid email address.';
+    final previous = (_tradingEmail ?? '').trim().toLowerCase();
+    final switched = previous.isNotEmpty && previous != normalized;
     _tradingEmail = normalized;
     await SecurityService.instance.setTradingEmail(normalized);
     // Explicit sign-in action: allow account restore/load.
     _accountDetached = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_accountDetachedKey, false);
+    if (switched) {
+      // New email on same device: clear previous account-local markers.
+      _credentialsSavedAt = null;
+      _botStartedOnce = false;
+      _accountTied = false;
+      await SecurityService.instance.setCredsSavedAt('');
+      await SecurityService.instance.setBotStarted('false');
+      await SecurityService.instance.setAccountTied('false');
+    }
     // Email was added/confirmed: start the 24h welcome cadence from now.
     _lastWelcomeAt = DateTime.now();
     await prefs.setString(_lastWelcomeKey, _lastWelcomeAt!.toIso8601String());
@@ -232,5 +243,6 @@ class DeviceProvider extends ChangeNotifier {
     return hash;
   }
 }
+
 
 

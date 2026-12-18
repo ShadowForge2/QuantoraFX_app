@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import '../../utils/internet_check.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -137,10 +137,10 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       return;
     }
 
-    // Old user: restore account mapping/state immediately (no reconnect/creds).
+    // New session for this email: clear stale state, then restore only if account exists.
     try {
       final bot = context.read<BotProvider>();
-      bot.resetRestoreForEmail(email);
+      await bot.beginEmailSession(email, force: true);
       await bot.restoreAccountByEmail(email);
     } catch (_) {}
 
@@ -227,7 +227,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                       FadeTransition(
                         opacity: _taglineFade,
                         child: const Text(
-                          'Autonomous  •  Intelligent  •  Profitable',
+                          'Autonomous  â€¢  Intelligent  â€¢  Profitable',
                           style: TextStyle(
                             color: Colors.white54,
                             fontSize: 10,
@@ -356,3 +356,4 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     );
   }
 }
+

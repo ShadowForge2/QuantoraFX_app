@@ -1113,6 +1113,45 @@ class BotProvider extends ChangeNotifier {
     _restoreLimitLogged = false;
   }
 
+  Future<void> beginEmailSession(String email, {bool force = false}) async {
+    final ident = email.trim().toLowerCase();
+    if (ident.isEmpty) return;
+    final switched = _lastRestoreEmail != null && _lastRestoreEmail != ident;
+    _lastRestoreEmail = ident;
+    _restoredEmail = null;
+    _restoreSucceededThisSession = false;
+    _restoreInFlight = null;
+    _restoreAttempts = 0;
+    _restoreLimitLogged = false;
+    _restoreEpoch++;
+    _invalidateAccountsCache();
+    if (force || switched) {
+      _state = null;
+      _recentTrades = [];
+      _performance = null;
+      _equityCurve = [];
+      _yearlyCurve = [];
+      _monthlyCurve = [];
+      _botRunning = false;
+      _subscription = {};
+      _subscriptionBlocked = false;
+      _navigateToSubscription = false;
+      _connectionError = null;
+      _connecting = false;
+      _dataLoaded = false;
+      _lastStateRaw = {};
+      _lastPerfRaw = {};
+      _lastEquityRaw = [];
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('${_cachePrefix}state');
+        await prefs.remove('${_cachePrefix}performance');
+        await prefs.remove('${_cachePrefix}equity');
+      } catch (_) {}
+      notifyListeners();
+    }
+  }
+
   Future<bool> restoreAccountByEmail(String email) async {
     final ident = email.trim().toLowerCase();
     if (ident.isEmpty) return false;
@@ -1346,6 +1385,7 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
 
 
 

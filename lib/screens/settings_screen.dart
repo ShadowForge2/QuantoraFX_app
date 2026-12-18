@@ -57,8 +57,19 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final accts = await bp.getAccounts(force: force);
       if (!mounted) return;
+      final currentEmail = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+      Map<String, dynamic>? acct;
       if (accts.isNotEmpty) {
-        final acct = accts.first;
+        if (currentEmail.isNotEmpty) {
+          for (final a in accts) {
+            final id = (a['identifier'] ?? '').toString().trim().toLowerCase();
+            if (id == currentEmail) { acct = a; break; }
+          }
+        }
+        acct ??= accts.first;
+      }
+      final acctId = (acct?['identifier'] ?? '').toString().trim().toLowerCase();
+      if (acct != null && (currentEmail.isEmpty || acctId == currentEmail)) {
         _savedApiKey = acct['api_key'] as String?;
         _savedIdentifier = acct['identifier'] as String?;
         _hasSavedCredentials = true;
@@ -67,6 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _hasSavedCredentials = false;
         _savedApiKey = null;
         _savedIdentifier = null;
+        _isEditing = false;
       }
       _checkedAccounts = true;
       setState(() {});
@@ -217,15 +229,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _startEditing() {
-    final device = context.read<DeviceProvider>();
-    if (device.accountTied) {
-      _snack('This account is tied and cannot be changed.');
-      return;
-    }
-    if (device.credentialsSavedAt != null && !device.canEditCredentials) {
-      _snack('Edit available in ${_formatDuration(device.cooldownRemaining)}');
-      return;
-    }
     _apiKeyCtrl.text =
         (_savedApiKey?.contains('*') ?? false) ? '' : (_savedApiKey ?? '');
     _identifierCtrl.text = _savedIdentifier ?? '';
@@ -354,16 +357,15 @@ class _SettingsScreenState extends State<SettingsScreen>
             children: [
               _statusBadge(Icons.check_circle_rounded, 'Saved', Colors.green),
               const Spacer(),
-              if (!device.accountTied)
-                TextButton.icon(
-                  onPressed: hapt(_startEditing),
-                  icon: Icon(Icons.edit_rounded, size: 14, color: kGold),
-                  label: Text('Edit',
-                      style: TextStyle(
-                          color: kGold,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13)),
-                ),
+              TextButton.icon(
+                onPressed: hapt(_startEditing),
+                icon: Icon(Icons.edit_rounded, size: 14, color: kGold),
+                label: Text('Edit',
+                    style: TextStyle(
+                        color: kGold,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13)),
+              ),
             ],
           ),
         ] else ...[
@@ -972,5 +974,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 }
+
+
+
+
 
 
