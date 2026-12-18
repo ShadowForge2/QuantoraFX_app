@@ -1199,36 +1199,43 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<bool> removeAccount(String identifier) async {
-    try {
-      await _delete('/api/device/accounts/$identifier');
-      addLog('Removed: $identifier', level: 'WARNING');
-      _invalidateAccountsCache();
-      _lastRestoreEmail = null;
-      _restoredEmail = null;
-      _restoreSucceededThisSession = false;
-      _restoreAttempts = 0;
-      _restoreLimitLogged = false;
-      _restoreEpoch++;
-      // Clear local account-bound state to avoid stale live/demo leakage.
-      _state = null;
-      _recentTrades = [];
-      _performance = null;
-      _equityCurve = [];
-      _yearlyCurve = [];
-      _monthlyCurve = [];
-      _botRunning = false;
-      _subscription = {};
-      _subscriptionBlocked = false;
-      _navigateToSubscription = false;
-      _connectionError = null;
-      _connecting = false;
-      _dataLoaded = false;
-      notifyListeners();
-      return true;
-    } catch (e) {
-      addLog('Failed to remove account: ${_networkError(e)}', level: 'ERROR');
-      return false;
+    final ident = identifier.trim().toLowerCase();
+    var detachedRemote = ident.isEmpty;
+    if (ident.isNotEmpty) {
+      try {
+        await _delete('/api/device/accounts/$ident');
+        detachedRemote = true;
+        addLog('Disconnected on this device: $ident', level: 'WARNING');
+      } catch (e) {
+        // Device-only logout must still work offline; backend account remains restorable.
+        addLog('Signed out on this device. Server sync will retry later.', level: 'WARNING');
+        debugPrint('removeAccount backend detach failed: $e');
+      }
     }
+
+    _invalidateAccountsCache();
+    _lastRestoreEmail = null;
+    _restoredEmail = null;
+    _restoreSucceededThisSession = false;
+    _restoreAttempts = 0;
+    _restoreLimitLogged = false;
+    _restoreEpoch++;
+    // Clear local account-bound state to avoid stale live/demo leakage.
+    _state = null;
+    _recentTrades = [];
+    _performance = null;
+    _equityCurve = [];
+    _yearlyCurve = [];
+    _monthlyCurve = [];
+    _botRunning = false;
+    _subscription = {};
+    _subscriptionBlocked = false;
+    _navigateToSubscription = false;
+    _connectionError = null;
+    _connecting = false;
+    _dataLoaded = false;
+    notifyListeners();
+    return detachedRemote || ident.isNotEmpty;
   }
 
   Future<Map<String, dynamic>?> initializePayment(String email, {List<String>? channels}) async {

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bot_provider.dart';
 import '../providers/device_provider.dart';
@@ -384,7 +384,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
           ],
         ),
         content: const Text(
-          'This will close ALL open positions — both profitable and losing.\n\n'
+          'This will close ALL open positions â€” both profitable and losing.\n\n'
           'This action cannot be undone.',
           style: TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
         ),
@@ -406,21 +406,17 @@ class _ControlsScreenState extends State<ControlsScreen> {
   }
 
   Future<void> _confirmDisconnect(BuildContext context, BotProvider bp) async {
-    String identifier = '';
-    try {
-      final accounts = await bp.getAccounts();
-      if (accounts.isNotEmpty) {
-        identifier = (accounts.first['identifier'] as String? ?? '').trim();
-      }
-    } catch (_) {}
+    final device = context.read<DeviceProvider>();
+    String identifier = (device.tradingEmail ?? '').trim().toLowerCase();
     if (identifier.isEmpty) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No account connected.')),
-        );
-      }
-      return;
+      try {
+        final accounts = await bp.getAccounts();
+        if (accounts.isNotEmpty) {
+          identifier = (accounts.first['identifier'] as String? ?? '').trim().toLowerCase();
+        }
+      } catch (_) {}
     }
+    // Always allow local sign-out so user can return to welcome/login.
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -451,27 +447,15 @@ class _ControlsScreenState extends State<ControlsScreen> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !context.mounted) return;
 
-    final ok = await bp.removeAccount(identifier);
-    if (!ok) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not disconnect right now. Please try again.')),
-        );
-      }
-      return;
-    }
-
-    if (context.mounted) {
-      await context.read<DeviceProvider>().clearTradingEmail();
-      await bp.refresh();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Disconnected on this device.')),
-        );
-      }
-    }
+    final messenger = ScaffoldMessenger.of(context);
+    await bp.removeAccount(identifier);
+    await device.clearTradingEmail();
+    bp.resetRestoreForEmail(identifier);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Disconnected on this device.')),
+    );
   }
 
   Widget _buildDangerZone(BuildContext context, BotProvider bp) {
@@ -519,3 +503,8 @@ class _ControlsScreenState extends State<ControlsScreen> {
     );
   }
 }
+
+
+
+
+

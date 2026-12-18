@@ -39,8 +39,9 @@ class DeviceProvider extends ChangeNotifier {
   bool get hasTradingEmail => (_tradingEmail ?? '').trim().isNotEmpty;
 
   bool get shouldShowWelcome {
-    // Keep welcome/sign-in persistent until an email is added.
+    // Keep welcome/sign-in persistent until an email is added, or after local sign-out.
     if (!hasTradingEmail) return true;
+    if (_accountDetached) return true;
     if (_lastWelcomeAt == null) return true;
     return DateTime.now().difference(_lastWelcomeAt!) >=
         const Duration(hours: 24);
@@ -231,4 +232,5 @@ class DeviceProvider extends ChangeNotifier {
     return hash;
   }
 }
+
 
