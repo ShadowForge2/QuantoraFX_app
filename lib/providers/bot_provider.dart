@@ -162,16 +162,17 @@ class BotProvider extends ChangeNotifier {
 
   String _networkError(Object error) {
     final msg = error.toString();
+    final low = msg.toLowerCase();
     if (msg.contains('Failed host lookup') ||
         msg.contains('No address associated with hostname') ||
         msg.contains('nodename nor servname') ||
         msg.contains('SocketException')) {
       return 'Network error: could not reach the server. Check internet connection or DNS.';
     }
-    if (error is TimeoutException || msg.toLowerCase().contains('timed out')) {
+    if (error is TimeoutException || low.contains('timed out')) {
       return 'Network error: server took too long to respond.';
     }
-    if (msg.contains('ClientException')) {
+    if (msg.contains('ClientException') || low.contains('failed to fetch') || low.contains('xmlhttprequest error') || low.contains('networkerror')) {
       return 'Network error: connection to server failed.';
     }
     if (msg.contains('FormatException')) {
@@ -1043,6 +1044,9 @@ class BotProvider extends ChangeNotifier {
     Object? lastError;
     for (int attempt = 0; attempt < 2; attempt++) {
       try {
+        if (attempt > 0) {
+          await _resolveUrl();
+        }
         addLog(attempt == 0 ? 'Connecting to $baseUrl...' : 'Retrying account save...');
         final res = await _postLong('/api/device/accounts', {
           'api_key': apiKey,
@@ -1062,22 +1066,25 @@ class BotProvider extends ChangeNotifier {
       } catch (e) {
         lastError = e;
         // Save endpoint may complete server-side but the response can be lost on slow networks.
-        if (await confirmSaved()) {
-          await afterSave(alreadySaved: true, confirmed: true);
-          return null;
-        }
         final msg = e.toString().toLowerCase();
         final transient = e is TimeoutException ||
             msg.contains('timed out') ||
             msg.contains('clientexception') ||
             msg.contains('socketexception') ||
-            msg.contains('failed host lookup');
-        if (attempt == 0 && transient) {
-          await Future.delayed(const Duration(seconds: 1));
+            msg.contains('failed host lookup') ||
+            msg.contains('failed to fetch') ||
+            msg.contains('networkerror') ||
+            msg.contains('xmlhttprequest');
+        for (int i = 0; i < (transient ? 4 : 1); i++) {
           if (await confirmSaved()) {
             await afterSave(alreadySaved: true, confirmed: true);
             return null;
           }
+          if (transient && i < 3) {
+            await Future.delayed(Duration(seconds: 2 + i));
+          }
+        }
+        if (attempt == 0 && transient) {
           continue;
         }
       }
