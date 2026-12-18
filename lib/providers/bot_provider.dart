@@ -1136,7 +1136,7 @@ class BotProvider extends ChangeNotifier {
         return true;
       }
 
-      final accounts = await _fetchAccounts(force: true);
+      final accounts = await getAccounts(force: true);
       final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
             (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
             orElse: () => <String, dynamic>{},
@@ -1152,7 +1152,7 @@ class BotProvider extends ChangeNotifier {
       debugPrint('restoreAccountByEmail failed: $e');
       addLog('Account restore failed: ${_networkError(e)}', level: 'ERROR');
       try {
-        final accounts = await _fetchAccounts(force: true);
+        final accounts = await getAccounts(force: true);
         final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
               (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
               orElse: () => <String, dynamic>{},
@@ -1308,5 +1308,6 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
+
 
 
