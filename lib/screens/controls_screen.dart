@@ -416,6 +416,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
         }
       } catch (_) {}
     }
+    if (!context.mounted) return;
     // Always allow local sign-out so user can return to welcome/login.
     final confirmed = await showDialog<bool>(
       context: context,

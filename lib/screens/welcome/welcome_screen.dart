@@ -274,8 +274,9 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                                   color: Colors.white, fontSize: 14),
                               cursorColor: kGold,
                               onChanged: (_) {
-                                if (_emailError != null)
+                                if (_emailError != null) {
                                   setState(() => _emailError = null);
+                                }
                               },
                               decoration: InputDecoration(
                                 hintText: 'Enter your email',

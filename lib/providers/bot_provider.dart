@@ -31,7 +31,7 @@ class BotProvider extends ChangeNotifier {
   List<EquityPoint> _equityCurve = [];
   List<EquityPoint> _yearlyCurve = [];
   List<EquityPoint> _monthlyCurve = [];
-  List<LogEntry> _logs = [];
+  final List<LogEntry> _logs = [];
   bool _loading = true;
   bool _botRunning = false;
   Map<String, dynamic> _subscription = {};
@@ -47,6 +47,7 @@ class BotProvider extends ChangeNotifier {
   bool _navigateToSubscription = false;
 
   bool _connecting = false;
+  bool _serverUnreachable = false;
   String? _connectionError;
   String? _startProgress;
   Timer? _connectionStatusTimer;
@@ -81,6 +82,14 @@ class BotProvider extends ChangeNotifier {
 
   static const _serverUnreachableMessage =
       'Server unreachable. Please try again.';
+  static const _botConnectionErrorMessage =
+      'Bot connection issue. Check your credentials and try again.';
+  static const _accountSaveErrorMessage =
+      'Account could not be saved. Please try again.';
+  static const _botStopErrorMessage =
+      'Bot could not be stopped. Please try again.';
+  static const _closePositionsErrorMessage =
+      'Positions could not be closed. Please try again.';
 
   static List<String> _baseUrls = [
     'https://quantorafx-scalping-machine.onrender.com',
@@ -93,6 +102,7 @@ class BotProvider extends ChangeNotifier {
 
   String get baseUrl => _activeUrl ?? _baseUrls.first;
   bool get backendReady => _backendReady;
+  bool get serverUnreachable => _serverUnreachable;
   Future<bool> refreshServerAvailability() => _resolveUrl(force: true);
   int? get navigateToTab => _navigateToTab;
   bool get highlightCredentials => _highlightCredentials;
@@ -138,9 +148,15 @@ class BotProvider extends ChangeNotifier {
   String? get connectionError => _connectionError;
   String? get startProgress => _startProgress;
 
+  String _failureMessage(String fallback) =>
+      _serverUnreachable ? _serverUnreachableMessage : fallback;
+
   Future<bool> _resolveUrl({bool force = false}) {
     final inFlight = _resolveInFlight;
-    if (inFlight != null) return inFlight;
+    if (inFlight != null) {
+      if (!force) return inFlight;
+      return inFlight.then((_) => _resolveUrlNow());
+    }
     final lastCheck = _lastHealthCheck;
     if (!force &&
         _backendReady &&
@@ -233,14 +249,14 @@ class BotProvider extends ChangeNotifier {
 
   void _markUrlHealthy(String url, {bool notify = true}) {
     _failedUrls.remove(url);
-    final wasUnreachable = !_backendReady ||
-        _connectionError == _serverUnreachableMessage;
+    final wasUnreachable = !_backendReady || _serverUnreachable;
     if (_activeUrl != url) {
       _baseUrls.remove(url);
       _baseUrls.insert(0, url);
       _activeUrl = url;
     }
     _backendReady = true;
+    _serverUnreachable = false;
     _serverUnreachableLogged = false;
     if (_connectionError == _serverUnreachableMessage) {
       _connectionError = null;
@@ -254,6 +270,7 @@ class BotProvider extends ChangeNotifier {
         !_serverUnreachableLogged;
     _activeUrl = null;
     _backendReady = false;
+    _serverUnreachable = true;
     _connectionError = _serverUnreachableMessage;
     if (!_serverUnreachableLogged) {
       _serverUnreachableLogged = true;
@@ -315,7 +332,7 @@ class BotProvider extends ChangeNotifier {
         debugPrint('_request $method $path via $url failed: $e');
       }
     }
-    _markAllUrlsUnreachable();
+    await _resolveUrl(force: true);
     throw lastError ?? Exception(_serverUnreachableMessage);
   }
 
@@ -389,9 +406,10 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
       } else if (error != null) {
         _connecting = false;
-        _connectionError = _serverUnreachableMessage;
+        final message = _failureMessage(_botConnectionErrorMessage);
+        _connectionError = message;
         _connectionStatusTimer?.cancel();
-        addLog(_serverUnreachableMessage, level: 'ERROR');
+        addLog(message, level: 'ERROR');
         notifyListeners();
       }
     } catch (e) {
@@ -1019,14 +1037,16 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      addLog(_serverUnreachableMessage, level: 'ERROR');
-      _connectionError = _serverUnreachableMessage;
+      final message = _failureMessage(_botConnectionErrorMessage);
+      addLog(message, level: 'ERROR');
+      _connectionError = message;
       notifyListeners();
       return false;
     } catch (e) {
       _startProgress = null;
-      _connectionError = _serverUnreachableMessage;
-      addLog(_serverUnreachableMessage, level: 'ERROR');
+      final message = _failureMessage(_botConnectionErrorMessage);
+      _connectionError = message;
+      addLog(message, level: 'ERROR');
       notifyListeners();
       return false;
     }
@@ -1058,9 +1078,10 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
       return null;
     } catch (_) {
-      addLog(_serverUnreachableMessage, level: 'ERROR');
+      final message = _failureMessage(_botStopErrorMessage);
+      addLog(message, level: 'ERROR');
       notifyListeners();
-      return _serverUnreachableMessage;
+      return message;
     }
   }
 
@@ -1074,8 +1095,9 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
       return result;
     } catch (_) {
-      addLog(_serverUnreachableMessage, level: 'ERROR');
-      return {'message': _serverUnreachableMessage, 'closed_count': 0};
+      final message = _failureMessage(_closePositionsErrorMessage);
+      addLog(message, level: 'ERROR');
+      return {'message': message, 'closed_count': 0};
     }
   }
 
@@ -1227,10 +1249,11 @@ class BotProvider extends ChangeNotifier {
     }
 
     _connecting = false;
-    addLog(_serverUnreachableMessage, level: 'ERROR');
-    _connectionError = _serverUnreachableMessage;
+    final message = _failureMessage(_accountSaveErrorMessage);
+    addLog(message, level: 'ERROR');
+    _connectionError = message;
     notifyListeners();
-    return _serverUnreachableMessage;
+    return message;
   }
 
   Future<void> resolveEmailPermissionPending() async {

@@ -51,12 +51,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Consumer<BotProvider>(
       builder: (context, bp, _) {
         final s = bp.state;
-        if (s == null && bp.connectionError == null) {
-          return const DashboardSkeleton();
-        }
-
         if (s == null || !bp.dataLoaded) {
-          return _buildLoadingState(bp);
+          if (bp.serverUnreachable) return _buildLoadingState(bp);
+          return const DashboardSkeleton();
         }
 
         return RefreshIndicator(
@@ -308,7 +305,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          '${isBullish ? "BULLISH" : "BEARISH"}',
+                          isBullish ? 'BULLISH' : 'BEARISH',
                           style: TextStyle(
                             color: isBullish ? kSuccess : kDanger,
                             fontWeight: FontWeight.w900,
@@ -778,11 +775,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
     );
-  }
-
-  String _fmt(double v) {
-    if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
-    return v.toStringAsFixed(0);
   }
 
   Widget _buildWithdrawNotice() {
