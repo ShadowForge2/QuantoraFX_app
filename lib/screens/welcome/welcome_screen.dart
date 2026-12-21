@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import '../../utils/internet_check.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -127,6 +127,17 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       }
     }
 
+    final bot = context.read<BotProvider>();
+    final serverReachable = await bot.refreshServerAvailability();
+    if (!context.mounted) return;
+    if (!serverReachable) {
+      setState(() {
+        _checking = false;
+        _emailError = 'Server unreachable. Please try again.';
+      });
+      return;
+    }
+
     final err = await context.read<DeviceProvider>().saveTradingEmail(email);
     if (!context.mounted) return;
     if (err != null) {
@@ -139,7 +150,6 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 
     // New session for this email: clear stale state, then restore only if account exists.
     try {
-      final bot = context.read<BotProvider>();
       await bot.beginEmailSession(email, force: true);
       await bot.restoreAccountByEmail(email);
     } catch (_) {}
@@ -291,7 +301,6 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                                     borderSide: const BorderSide(color: kGold)),
                               ),
                             ),
-
                             if (_emailError != null) ...[
                               const SizedBox(height: 8),
                               Text(_emailError!,
@@ -356,4 +365,3 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     );
   }
 }
-

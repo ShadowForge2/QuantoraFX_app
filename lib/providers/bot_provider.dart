@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -37,6 +37,10 @@ class BotProvider extends ChangeNotifier {
   Map<String, dynamic> _subscription = {};
 
   String? _activeUrl;
+  Future<bool>? _resolveInFlight;
+  DateTime? _lastHealthCheck;
+  bool _serverUnreachableLogged = false;
+  final Set<String> _failedUrls = <String>{};
   int? _navigateToTab;
   bool _highlightCredentials = false;
   bool _subscriptionBlocked = false;
@@ -75,7 +79,10 @@ class BotProvider extends ChangeNotifier {
   static const _configKey = 'saved_bot_config';
   static const _cachePrefix = 'bp_cache_';
 
-  static const _baseUrls = [
+  static const _serverUnreachableMessage =
+      'Server unreachable. Please try again.';
+
+  static List<String> _baseUrls = [
     'https://quantorafx-scalping-machine.onrender.com',
     'https://gold-scalper-22xr.onrender.com',
   ];
@@ -85,6 +92,8 @@ class BotProvider extends ChangeNotifier {
   }
 
   String get baseUrl => _activeUrl ?? _baseUrls.first;
+  bool get backendReady => _backendReady;
+  Future<bool> refreshServerAvailability() => _resolveUrl(force: true);
   int? get navigateToTab => _navigateToTab;
   bool get highlightCredentials => _highlightCredentials;
 
@@ -113,8 +122,12 @@ class BotProvider extends ChangeNotifier {
       (_subscription['current_month_fee'] ?? 0).toDouble();
   List<Map<String, dynamic>> get monthlyPeriods =>
       List<Map<String, dynamic>>.from(_subscription['monthly_periods'] ?? []);
-  bool get hasNoAccounts => _subscription['error'] != null || _subscription['is_new'] == true;
-  bool get subscriptionKnown => _subscription.isNotEmpty && (_subscription.containsKey('can_trade') || _subscription.containsKey('demo'));
+  bool get hasNoAccounts =>
+      _subscription['error'] != null || _subscription['is_new'] == true;
+  bool get subscriptionKnown =>
+      _subscription.isNotEmpty &&
+      (_subscription.containsKey('can_trade') ||
+          _subscription.containsKey('demo'));
   bool get subscriptionBlocked => _subscriptionBlocked;
   bool get navigateToSubscription => _navigateToSubscription;
   List<NotificationItem> get notifications => _notifications;
@@ -125,26 +138,131 @@ class BotProvider extends ChangeNotifier {
   String? get connectionError => _connectionError;
   String? get startProgress => _startProgress;
 
-  Future<void> _resolveUrl() async {
+  Future<bool> _resolveUrl({bool force = false}) {
+    final inFlight = _resolveInFlight;
+    if (inFlight != null) return inFlight;
+    final lastCheck = _lastHealthCheck;
+    if (!force &&
+        _backendReady &&
+        lastCheck != null &&
+        DateTime.now().difference(lastCheck) < const Duration(seconds: 15)) {
+      return Future.value(true);
+    }
+    final future = _resolveUrlNow();
+    _resolveInFlight = future;
+    return future.whenComplete(() {
+      if (identical(_resolveInFlight, future)) _resolveInFlight = null;
+    });
+  }
+
+  Future<bool> _resolveUrlNow() async {
+    final urls = List<String>.from(_baseUrls);
+    final results = await Future.wait(urls.map(_probeUrl));
+    final healthy = <String>[];
+    final unhealthy = <String>[];
+    for (var i = 0; i < urls.length; i++) {
+      (results[i] ? healthy : unhealthy).add(urls[i]);
+    }
+    _baseUrls = [...healthy, ...unhealthy];
+    _failedUrls
+      ..clear()
+      ..addAll(unhealthy);
+    _lastHealthCheck = DateTime.now();
+    if (healthy.isEmpty) {
+      _markAllUrlsUnreachable();
+      return false;
+    }
+    _activeUrl = healthy.first;
+    _markUrlHealthy(healthy.first, notify: false);
+    debugPrint(
+        '_resolveUrl: reachable=${healthy.join(', ')} using ${healthy.first}');
+    return true;
+  }
+
+  Future<bool> _probeUrl(String url) async {
+    try {
+      final r = await _client
+          .get(Uri.parse('$url/health'))
+          .timeout(const Duration(seconds: 8));
+      if (r.statusCode != 200) return false;
+      final body = jsonDecode(r.body);
+      if (body is Map<String, dynamic>) {
+        final status = body['status']?.toString().toLowerCase();
+        return status == 'healthy' || status == 'ok';
+      }
+      return false;
+    } catch (e) {
+      debugPrint('_probeUrl failed: $url -> $e');
+      return false;
+    }
+  }
+
+  List<String> _candidateUrls() {
+    final urls = <String>[];
+    final active = _activeUrl;
+    if (active != null) urls.add(active);
     for (final url in _baseUrls) {
-      try {
-        final r = await _client
-            .get(Uri.parse('$url/health'))
-            .timeout(const Duration(seconds: 5));
-        final body = jsonDecode(r.body);
-        if (r.statusCode == 200 && body['status'] == 'healthy') {
-          _activeUrl = url;
-          _backendReady = true;
-          debugPrint('_resolveUrl: using $url');
-          return;
+      if (!urls.contains(url)) urls.add(url);
+    }
+    return urls;
+  }
+
+  bool _retryableStatus(int status) =>
+      status == 408 || status == 429 || status >= 500;
+
+  void _deprioritizeUrl(String url) {
+    _failedUrls.add(url);
+    if (_activeUrl == url) _activeUrl = null;
+    final ordered = <String>[];
+    for (final candidate in _baseUrls) {
+      if (!_failedUrls.contains(candidate)) ordered.add(candidate);
+    }
+    for (final candidate in _baseUrls) {
+      if (_failedUrls.contains(candidate)) ordered.add(candidate);
+    }
+    _baseUrls = ordered;
+    if (_activeUrl == null) {
+      for (final candidate in _baseUrls) {
+        if (!_failedUrls.contains(candidate)) {
+          _activeUrl = candidate;
+          break;
         }
-      } catch (e) {
-        debugPrint('_resolveUrl failed: $url -> $e');
       }
     }
-    _activeUrl = _baseUrls.first;
+  }
+
+  void _markUrlHealthy(String url, {bool notify = true}) {
+    _failedUrls.remove(url);
+    final wasUnreachable = !_backendReady ||
+        _connectionError == _serverUnreachableMessage ||
+        (_connectionError ?? '').startsWith('Network error:');
+    if (_activeUrl != url) {
+      _baseUrls.remove(url);
+      _baseUrls.insert(0, url);
+      _activeUrl = url;
+    }
     _backendReady = true;
-    debugPrint('_resolveUrl: fallback to ${_baseUrls.first}');
+    _serverUnreachableLogged = false;
+    if (_connectionError == _serverUnreachableMessage ||
+        (_connectionError ?? '').startsWith('Network error:')) {
+      _connectionError = null;
+    }
+    if (notify && wasUnreachable) notifyListeners();
+  }
+
+  void _markAllUrlsUnreachable() {
+    final changed = _backendReady ||
+        _connectionError != _serverUnreachableMessage ||
+        !_serverUnreachableLogged;
+    _activeUrl = null;
+    _backendReady = false;
+    _connectionError = _serverUnreachableMessage;
+    if (!_serverUnreachableLogged) {
+      _serverUnreachableLogged = true;
+      addLog('Server unreachable. Tried both servers.', level: 'ERROR');
+    } else if (changed) {
+      notifyListeners();
+    }
   }
 
   Map<String, String> get _getHeaders => _device.headers;
@@ -172,7 +290,10 @@ class BotProvider extends ChangeNotifier {
     if (error is TimeoutException || low.contains('timed out')) {
       return 'Network error: server took too long to respond.';
     }
-    if (msg.contains('ClientException') || low.contains('failed to fetch') || low.contains('xmlhttprequest error') || low.contains('networkerror')) {
+    if (msg.contains('ClientException') ||
+        low.contains('failed to fetch') ||
+        low.contains('xmlhttprequest error') ||
+        low.contains('networkerror')) {
       return 'Network error: connection to server failed.';
     }
     if (msg.contains('FormatException')) {
@@ -183,87 +304,76 @@ class BotProvider extends ChangeNotifier {
         .replaceFirst(RegExp(r'^(GET|POST|DELETE|PUT)\s+[^:]+:\s*'), '');
   }
 
-  Future<Map<String, dynamic>> _get(String path, {bool retried = false}) async {
-    final url = baseUrl;
-    try {
-      final r = await _client.get(
-        Uri.parse('$url$path'),
-        headers: _getHeaders,
-      ).timeout(_timeout);
-      if (r.statusCode == 200) return jsonDecode(r.body);
-      throw Exception('GET $path: ${r.statusCode}');
-    } catch (e) {
-      debugPrint('_get $path failed: $e');
-      if (!retried) {
-        await _resolveUrl();
-        return _get(path, retried: true);
+  Future<http.Response> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Duration timeout = _timeout,
+  }) async {
+    final urls = _candidateUrls();
+    Object? lastError;
+    for (final url in urls) {
+      try {
+        final uri = Uri.parse('$url$path');
+        late Future<http.Response> pending;
+        if (method == 'GET') {
+          pending = _client.get(uri, headers: _getHeaders);
+        } else if (method == 'DELETE') {
+          pending = _client.delete(uri, headers: _device.headers);
+        } else {
+          pending = _client.post(
+            uri,
+            headers: _device.headers,
+            body: jsonEncode(body ?? <String, dynamic>{}),
+          );
+        }
+        final r = await pending.timeout(timeout);
+        if (_retryableStatus(r.statusCode)) {
+          lastError = Exception('$method $path: ${r.statusCode}');
+          _deprioritizeUrl(url);
+          debugPrint(
+              '_request $method $path via $url returned ${r.statusCode}');
+          continue;
+        }
+        _markUrlHealthy(url);
+        return r;
+      } catch (e) {
+        lastError = e;
+        _deprioritizeUrl(url);
+        debugPrint('_request $method $path via $url failed: $e');
       }
-      throw Exception(_networkError(e));
     }
+    _markAllUrlsUnreachable();
+    throw lastError ?? Exception(_serverUnreachableMessage);
+  }
+
+  Future<Map<String, dynamic>> _get(String path) async {
+    final r = await _request('GET', path);
+    if (r.statusCode == 200) return jsonDecode(r.body);
+    throw Exception('GET $path: ${r.statusCode}');
   }
 
   Future<Map<String, dynamic>> _post(
-      String path, Map<String, dynamic> body, {bool retried = false}) async {
-    final url = baseUrl;
-    try {
-      final r = await _client.post(
-        Uri.parse('$url$path'),
-        headers: _device.headers,
-        body: jsonEncode(body),
-      ).timeout(_timeout);
-      final data = _decodeMap(r.body);
-      if (r.statusCode == 200) return data;
-      throw Exception('POST $path: ${data['error'] ?? r.body}');
-    } catch (e) {
-      debugPrint('_post $path failed: $e');
-      if (!retried) {
-        await _resolveUrl();
-        return _post(path, body, retried: true);
-      }
-      throw Exception(_networkError(e));
-    }
+      String path, Map<String, dynamic> body) async {
+    final r = await _request('POST', path, body: body);
+    final data = _decodeMap(r.body);
+    if (r.statusCode == 200) return data;
+    throw Exception('POST $path: ${data['error'] ?? r.body}');
   }
 
-  Future<Map<String, dynamic>> _delete(String path, {bool retried = false}) async {
-    final url = baseUrl;
-    try {
-      final r = await _client.delete(
-        Uri.parse('$url$path'),
-        headers: _device.headers,
-      ).timeout(_timeout);
-      final data = _decodeMap(r.body);
-      if (r.statusCode == 200) return data;
-      throw Exception('DELETE $path: ${data['error'] ?? r.body}');
-    } catch (e) {
-      debugPrint('_delete $path failed: $e');
-      if (!retried) {
-        await _resolveUrl();
-        return _delete(path, retried: true);
-      }
-      throw Exception(_networkError(e));
-    }
+  Future<Map<String, dynamic>> _delete(String path) async {
+    final r = await _request('DELETE', path);
+    final data = _decodeMap(r.body);
+    if (r.statusCode == 200) return data;
+    throw Exception('DELETE $path: ${data['error'] ?? r.body}');
   }
 
   Future<Map<String, dynamic>> _postLong(
-      String path, Map<String, dynamic> body, {bool retried = false}) async {
-    final url = baseUrl;
-    try {
-      final r = await _client.post(
-        Uri.parse('$url$path'),
-        headers: _device.headers,
-        body: jsonEncode(body),
-      ).timeout(_longTimeout);
-      final data = _decodeMap(r.body);
-      if (r.statusCode == 200) return data;
-      throw Exception('POST $path: ${data['error'] ?? r.body}');
-    } catch (e) {
-      debugPrint('_postLong $path failed: $e');
-      if (!retried) {
-        await _resolveUrl();
-        return _postLong(path, body, retried: true);
-      }
-      throw Exception(_networkError(e));
-    }
+      String path, Map<String, dynamic> body) async {
+    final r = await _request('POST', path, body: body, timeout: _longTimeout);
+    final data = _decodeMap(r.body);
+    if (r.statusCode == 200) return data;
+    throw Exception('POST $path: ${data['error'] ?? r.body}');
   }
 
   Future<Map<String, dynamic>> _fetchConnectionStatus() async {
@@ -271,11 +381,17 @@ class BotProvider extends ChangeNotifier {
       return await _get('/api/device/bot/connection-status');
     } catch (e) {
       debugPrint('_fetchConnectionStatus failed: $e');
-      return {'connected': false, 'connecting': false, 'error': null, 'broker': null};
+      return {
+        'connected': false,
+        'connecting': false,
+        'error': null,
+        'broker': null
+      };
     }
   }
 
-  void _startConnectionPolling({required Duration interval, int maxPolls = 30}) {
+  void _startConnectionPolling(
+      {required Duration interval, int maxPolls = 30}) {
     _connectionStatusTimer?.cancel();
     int polls = 0;
     _connectionStatusTimer = Timer.periodic(interval, (timer) {
@@ -315,13 +431,14 @@ class BotProvider extends ChangeNotifier {
     if (_initialized) return;
     _initialized = true;
 
+    final reachable = await _resolveUrl();
     await _loadConfig();
     await _loadCache();
 
     // Old user: email already known but account not linked on this device.
     // Skip auto-restore if user explicitly disconnected.
     final email = (_device.tradingEmail ?? '').trim();
-    if (email.isNotEmpty && !_device.accountDetached) {
+    if (reachable && email.isNotEmpty && !_device.accountDetached) {
       await restoreAccountByEmail(email);
     }
 
@@ -348,7 +465,8 @@ class BotProvider extends ChangeNotifier {
   void _initFirebaseMessaging() async {
     try {
       final messaging = FirebaseMessaging.instance;
-      final settings = await messaging.requestPermission(alert: true, badge: true, sound: true);
+      final settings = await messaging.requestPermission(
+          alert: true, badge: true, sound: true);
       debugPrint('FCM permission: ${settings.authorizationStatus}');
 
       final token = await messaging.getToken();
@@ -360,7 +478,8 @@ class BotProvider extends ChangeNotifier {
 
       FirebaseMessaging.onMessage.listen((RemoteMessage message) {
         final data = message.data;
-        final title = message.notification?.title ?? data['title'] ?? 'Notification';
+        final title =
+            message.notification?.title ?? data['title'] ?? 'Notification';
         final body = message.notification?.body ?? data['message'] ?? '';
         if (!kIsWeb) {
           try {
@@ -387,6 +506,7 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> refresh() async {
+    await _resolveUrl(force: true);
     await _fetchAll(force: true);
   }
 
@@ -412,7 +532,9 @@ class BotProvider extends ChangeNotifier {
               _seenNotificationIds.add(n.id);
               _notifications.insert(0, n);
               _unreadCount++;
-              if (n.type == 'trade_open' || n.type == 'trade_close' || n.type == 'news_alert') {
+              if (n.type == 'trade_open' ||
+                  n.type == 'trade_close' ||
+                  n.type == 'news_alert') {
                 if (!kIsWeb) {
                   try {
                     NotificationService.instance.showNotification(
@@ -429,10 +551,13 @@ class BotProvider extends ChangeNotifier {
           )
           .subscribe();
     } catch (e) {
-      debugPrint('_subscribeRealtimeNotifications failed (attempt $attempt): $e');
+      debugPrint(
+          '_subscribeRealtimeNotifications failed (attempt $attempt): $e');
       if (attempt < 6) {
         Future.delayed(Duration(seconds: 1 + attempt), () {
-          if (_initialized) _subscribeRealtimeNotifications(attempt: attempt + 1);
+          if (_initialized) {
+            _subscribeRealtimeNotifications(attempt: attempt + 1);
+          }
         });
       }
     }
@@ -563,7 +688,8 @@ class BotProvider extends ChangeNotifier {
   Future<void> _fetchLogs() async {
     try {
       final logData = await _get('/api/device/bot/logs');
-      final backendLogs = (logData['logs'] as List).map((l) => LogEntry.fromJson(l)).toList();
+      final backendLogs =
+          (logData['logs'] as List).map((l) => LogEntry.fromJson(l)).toList();
       if (backendLogs.isNotEmpty) {
         final existingMsgs = _logs.map((e) => e.message).toSet();
         for (final entry in backendLogs) {
@@ -639,14 +765,17 @@ class BotProvider extends ChangeNotifier {
     ]);
   }
 
-  Future<void> _fetchEquityCurvePeriod(String period, void Function(List<dynamic> raw, List<EquityPoint> points) setter) async {
+  Future<void> _fetchEquityCurvePeriod(String period,
+      void Function(List<dynamic> raw, List<EquityPoint> points) setter) async {
     try {
       final data = await _get('/api/device/bot/equity_curve?period=$period');
       final raw = data['points'] as List? ?? [];
-      final points = raw.map((p) => EquityPoint(
-        time: DateTime.tryParse(p['time'] ?? '') ?? DateTime.now(),
-        balance: (p['balance'] ?? 0).toDouble(),
-      )).toList();
+      final points = raw
+          .map((p) => EquityPoint(
+                time: DateTime.tryParse(p['time'] ?? '') ?? DateTime.now(),
+                balance: (p['balance'] ?? 0).toDouble(),
+              ))
+          .toList();
       setter(raw, points);
     } catch (e) {
       debugPrint('_fetchEquityCurve $period failed: $e');
@@ -662,7 +791,10 @@ class BotProvider extends ChangeNotifier {
       for (final n in parsed) {
         if (!_seenNotificationIds.contains(n.id)) {
           _seenNotificationIds.add(n.id);
-          if (!kIsWeb && (n.type == 'trade_open' || n.type == 'trade_close' || n.type == 'news_alert')) {
+          if (!kIsWeb &&
+              (n.type == 'trade_open' ||
+                  n.type == 'trade_close' ||
+                  n.type == 'news_alert')) {
             try {
               NotificationService.instance.showNotification(
                 id: NotificationService.nextId,
@@ -703,15 +835,17 @@ class BotProvider extends ChangeNotifier {
           if (_unreadCount > 0) _unreadCount--;
         }
       } else {
-        _notifications = _notifications.map((n) => NotificationItem(
-          id: n.id,
-          type: n.type,
-          title: n.title,
-          message: n.message,
-          data: n.data,
-          isRead: true,
-          createdAt: n.createdAt,
-        )).toList();
+        _notifications = _notifications
+            .map((n) => NotificationItem(
+                  id: n.id,
+                  type: n.type,
+                  title: n.title,
+                  message: n.message,
+                  data: n.data,
+                  isRead: true,
+                  createdAt: n.createdAt,
+                ))
+            .toList();
         _unreadCount = 0;
       }
       notifyListeners();
@@ -727,26 +861,43 @@ class BotProvider extends ChangeNotifier {
     await Future.wait([
       _fetchStateAndLogs(),
       _fetchTrades(),
-      _fetchSubscription().catchError((e) { debugPrint('_tickLive subscription: $e'); }),
-      _fetchPerformance().catchError((e) { debugPrint('_tickLive perf: $e'); return; }),
-      _fetchEquityCurve().catchError((e) { debugPrint('_tickLive equity: $e'); }),
-      _fetchNotifications().catchError((e) { debugPrint('_tickLive notifications: $e'); }),
-      _fetchEmailPrefs().catchError((e) { debugPrint('_tickLive email prefs: $e'); }),
+      _fetchSubscription().catchError((e) {
+        debugPrint('_tickLive subscription: $e');
+      }),
+      _fetchPerformance().catchError((e) {
+        debugPrint('_tickLive perf: $e');
+        return;
+      }),
+      _fetchEquityCurve().catchError((e) {
+        debugPrint('_tickLive equity: $e');
+      }),
+      _fetchNotifications().catchError((e) {
+        debugPrint('_tickLive notifications: $e');
+      }),
+      _fetchEmailPrefs().catchError((e) {
+        debugPrint('_tickLive email prefs: $e');
+      }),
     ]);
 
     if (_tickCount % 6 == 0) _cacheState();
 
     // Only enforce when subscription is explicitly known as LIVE + not tradeable.
     // Never block demo or unknown state (prevents false "trial expired" on demo).
-    final knownLiveBlocked = subscriptionKnown && (_subscription['demo'] == false) && (_subscription['can_trade'] == false);
+    final knownLiveBlocked = subscriptionKnown &&
+        (_subscription['demo'] == false) &&
+        (_subscription['can_trade'] == false);
     if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
       _subscriptionBlocked = true;
-      addLog('Your free trial has ended. Please subscribe to continue trading.', level: 'WARNING');
+      addLog('Your free trial has ended. Please subscribe to continue trading.',
+          level: 'WARNING');
       requestSubscription();
       _post('/api/device/bot/stop', {}).then((_) {
         _botRunning = false;
-        addLog('Bot stopped automatically due to expired trial/subscription.', level: 'WARNING');
-      }).catchError((e) { debugPrint('_tickLive stop: $e'); });
+        addLog('Bot stopped automatically due to expired trial/subscription.',
+            level: 'WARNING');
+      }).catchError((e) {
+        debugPrint('_tickLive stop: $e');
+      });
     }
     if (_subscriptionBlocked && (!knownLiveBlocked || isDemo)) {
       _subscriptionBlocked = false;
@@ -779,7 +930,10 @@ class BotProvider extends ChangeNotifier {
       }
 
       final logData = results[1];
-      final backendLogs = (logData['logs'] as List?)?.map((l) => LogEntry.fromJson(l)).toList() ?? [];
+      final backendLogs = (logData['logs'] as List?)
+              ?.map((l) => LogEntry.fromJson(l))
+              .toList() ??
+          [];
       if (backendLogs.isNotEmpty) {
         final existingMsgs = _logs.map((e) => e.message).toSet();
         for (final entry in backendLogs) {
@@ -840,7 +994,8 @@ class BotProvider extends ChangeNotifier {
       final accts = await getAccounts();
       if (accts.isEmpty) {
         _startProgress = null;
-        addLog('No account configured. Please add credentials first.', level: 'WARNING');
+        addLog('No account configured. Please add credentials first.',
+            level: 'WARNING');
         notifyListeners();
         return false;
       }
@@ -861,7 +1016,8 @@ class BotProvider extends ChangeNotifier {
       } else if (subscriptionKnown && !canTrade) {
         _startProgress = null;
         _subscriptionBlocked = true;
-        addLog('Please subscribe to continue using the service.', level: 'WARNING');
+        addLog('Please subscribe to continue using the service.',
+            level: 'WARNING');
         requestSubscription();
         notifyListeners();
         return false;
@@ -876,7 +1032,8 @@ class BotProvider extends ChangeNotifier {
         _startProgress = 'Bot started, waiting for connection...';
         addLog('Bot started, waiting for connection...', level: 'TRADE');
         await _device.markBotStarted();
-        _startConnectionPolling(interval: const Duration(seconds: 3), maxPolls: 20);
+        _startConnectionPolling(
+            interval: const Duration(seconds: 3), maxPolls: 20);
         _startProgress = null;
         notifyListeners();
         return true;
@@ -884,7 +1041,8 @@ class BotProvider extends ChangeNotifier {
       _startProgress = null;
       if (result['status'] == 'subscription_needed') {
         _subscriptionBlocked = true;
-        addLog('Trial expired. Please subscribe to continue.', level: 'WARNING');
+        addLog('Trial expired. Please subscribe to continue.',
+            level: 'WARNING');
         requestSubscription();
         notifyListeners();
         return false;
@@ -902,26 +1060,17 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, dynamic>> _startBotRequest({bool retried = false}) async {
-    final url = baseUrl;
-    try {
-      final r = await _client.post(
-        Uri.parse('$url/api/device/bot/start'),
-        headers: _device.headers,
-        body: jsonEncode({}),
-      ).timeout(_longTimeout);
-      final data = jsonDecode(r.body);
-      if (r.statusCode == 200) return {'status': 'started'};
-      if (r.statusCode == 402) return {'status': 'subscription_needed'};
-      return {'status': 'error', 'error': data['error'] ?? r.body};
-    } catch (e) {
-      debugPrint('_startBotRequest failed: $e');
-      if (!retried) {
-        await _resolveUrl();
-        return _startBotRequest(retried: true);
-      }
-      rethrow;
-    }
+  Future<Map<String, dynamic>> _startBotRequest() async {
+    final r = await _request(
+      'POST',
+      '/api/device/bot/start',
+      body: <String, dynamic>{},
+      timeout: _longTimeout,
+    );
+    final data = _decodeMap(r.body);
+    if (r.statusCode == 200) return {'status': 'started'};
+    if (r.statusCode == 402) return {'status': 'subscription_needed'};
+    return {'status': 'error', 'error': data['error'] ?? r.body};
   }
 
   Future<String?> stopBot() async {
@@ -1020,12 +1169,18 @@ class BotProvider extends ChangeNotifier {
       }
     }
 
-    Future<void> afterSave({required bool alreadySaved, bool autoStarted = false, bool alreadyRunning = false, bool confirmed = false}) async {
+    Future<void> afterSave(
+        {required bool alreadySaved,
+        bool autoStarted = false,
+        bool alreadyRunning = false,
+        bool confirmed = false}) async {
       await _device.saveCredentialsTimestamp();
       addLog(
         confirmed
             ? 'Account saved (confirmed): $ident'
-            : (alreadySaved ? 'Account already saved: $ident' : 'Account saved: $ident'),
+            : (alreadySaved
+                ? 'Account already saved: $ident'
+                : 'Account saved: $ident'),
         level: 'TRADE',
       );
       _markAccountReady(ident);
@@ -1034,15 +1189,23 @@ class BotProvider extends ChangeNotifier {
       } else if (alreadyRunning) {
         addLog('Bot is already running for this account.', level: 'INFO');
       }
-      try { await _fetchState(); } catch (_) {}
-      try { await _fetchEmailPrefs(); } catch (_) {}
+      try {
+        await _fetchState();
+      } catch (_) {}
+      try {
+        await _fetchEmailPrefs();
+      } catch (_) {}
       _emailPermissionPending = _emailPrefs.isNew && _emailPrefs.configured;
       _connecting = false;
       notifyListeners();
     }
 
     Object? lastError;
-    try { await _get('/api/device/status'); } catch (_) { await _resolveUrl(); }
+    try {
+      await _get('/api/device/status');
+    } catch (_) {
+      await _resolveUrl();
+    }
     for (int attempt = 0; attempt < 3; attempt++) {
       try {
         if (attempt > 0) {
@@ -1065,7 +1228,8 @@ class BotProvider extends ChangeNotifier {
           );
           return null;
         }
-        lastError = Exception(res['error']?.toString() ?? 'Failed to save account.');
+        lastError =
+            Exception(res['error']?.toString() ?? 'Failed to save account.');
       } catch (e) {
         lastError = e;
         final msg = e.toString().toLowerCase();
@@ -1205,7 +1369,8 @@ class BotProvider extends ChangeNotifier {
       await _resolveUrl();
     }
     try {
-      final res = await _post('/api/device/accounts/restore', {'identifier': ident});
+      final res =
+          await _post('/api/device/accounts/restore', {'identifier': ident});
       if (res['account'] != null) {
         addLog('Account restored for $ident', level: 'INFO');
         _markAccountReady(ident);
@@ -1219,10 +1384,13 @@ class BotProvider extends ChangeNotifier {
       }
 
       final accounts = await getAccounts(force: true);
-      final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
-            (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
-            orElse: () => <String, dynamic>{},
-          );
+      final existing =
+          accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
+                (a) =>
+                    (a['identifier'] ?? '').toString().trim().toLowerCase() ==
+                    ident,
+                orElse: () => <String, dynamic>{},
+              );
       if (existing.isNotEmpty) {
         addLog('Account ready for $ident', level: 'INFO');
         _markAccountReady(ident);
@@ -1235,10 +1403,13 @@ class BotProvider extends ChangeNotifier {
       addLog('Account restore failed. Please try again.', level: 'ERROR');
       try {
         final accounts = await getAccounts(force: true);
-        final existing = accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
-              (a) => (a['identifier'] ?? '').toString().trim().toLowerCase() == ident,
-              orElse: () => <String, dynamic>{},
-            );
+        final existing =
+            accounts.whereType<Map>().cast<Map<String, dynamic>>().firstWhere(
+                  (a) =>
+                      (a['identifier'] ?? '').toString().trim().toLowerCase() ==
+                      ident,
+                  orElse: () => <String, dynamic>{},
+                );
         if (existing.isNotEmpty) {
           _markAccountReady(ident);
           await _fetchAll(force: true);
@@ -1259,7 +1430,8 @@ class BotProvider extends ChangeNotifier {
         addLog('Disconnected on this device: $ident', level: 'WARNING');
       } catch (e) {
         // Device-only logout must still work offline; backend account remains restorable.
-        addLog('Signed out on this device. Server sync will retry later.', level: 'WARNING');
+        addLog('Signed out on this device. Server sync will retry later.',
+            level: 'WARNING');
         debugPrint('removeAccount backend detach failed: $e');
       }
     }
@@ -1289,7 +1461,8 @@ class BotProvider extends ChangeNotifier {
     return detachedRemote || ident.isNotEmpty;
   }
 
-  Future<Map<String, dynamic>?> initializePayment(String email, {List<String>? channels}) async {
+  Future<Map<String, dynamic>?> initializePayment(String email,
+      {List<String>? channels}) async {
     final data = await _post('/api/payment/initialize', {
       'email': email,
       if (channels != null) 'channels': channels,
@@ -1299,7 +1472,6 @@ class BotProvider extends ChangeNotifier {
     }
     return data;
   }
-
 
   Future<bool> verifyPayment(String reference) async {
     await _post('/api/payment/verify', {'reference': reference});
@@ -1348,15 +1520,19 @@ class BotProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (_lastStateRaw.isNotEmpty) {
-        await prefs.setString('${_cachePrefix}state', jsonEncode(_lastStateRaw));
+        await prefs.setString(
+            '${_cachePrefix}state', jsonEncode(_lastStateRaw));
       }
       if (_lastPerfRaw.isNotEmpty) {
-        await prefs.setString('${_cachePrefix}performance', jsonEncode(_lastPerfRaw));
+        await prefs.setString(
+            '${_cachePrefix}performance', jsonEncode(_lastPerfRaw));
       }
       if (_lastEquityRaw.isNotEmpty) {
-        await prefs.setString('${_cachePrefix}equity', jsonEncode(_lastEquityRaw));
+        await prefs.setString(
+            '${_cachePrefix}equity', jsonEncode(_lastEquityRaw));
       }
-      await prefs.setString('${_cachePrefix}config', jsonEncode(_config.toJson()));
+      await prefs.setString(
+          '${_cachePrefix}config', jsonEncode(_config.toJson()));
     } catch (e) {
       debugPrint('_cacheState failed: $e');
     }
@@ -1397,14 +1573,3 @@ class BotProvider extends ChangeNotifier {
     super.dispose();
   }
 }
-
-
-
-
-
-
-
-
-
-
-

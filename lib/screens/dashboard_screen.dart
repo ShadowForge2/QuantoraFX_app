@@ -41,7 +41,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _dismissDemoNotice() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('_dismissedDemoNotice', DateTime.now().millisecondsSinceEpoch);
+    await prefs.setInt(
+        '_dismissedDemoNotice', DateTime.now().millisecondsSinceEpoch);
     if (mounted) setState(() => _dismissedDemoNotice = true);
   }
 
@@ -50,11 +51,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Consumer<BotProvider>(
       builder: (context, bp, _) {
         final s = bp.state;
-        if (s == null) {
+        if (s == null && bp.connectionError == null) {
           return const DashboardSkeleton();
         }
 
-        if (!bp.dataLoaded) {
+        if (s == null || !bp.dataLoaded) {
           return _buildLoadingState(bp);
         }
 
@@ -66,12 +67,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
               FadeInScale(
                 child: _buildHeader(s, bp),
               ),
+              if (bp.connectionError != null) ...[
+                const SizedBox(height: 12),
+                FadeInScale(
+                  child: _buildConnectionErrorNotice(bp.connectionError!),
+                ),
+              ],
               if (bp.botRunning && !_dismissedWithdrawNotice)
                 _buildWithdrawNotice(),
-              if (!bp.canTrade && !bp.isDemo && !bp.hasNoAccounts && !bp.botRunning && !_dismissedSubscriptionNotice && bp.subscription.isNotEmpty)
+              if (!bp.canTrade &&
+                  !bp.isDemo &&
+                  !bp.hasNoAccounts &&
+                  !bp.botRunning &&
+                  !_dismissedSubscriptionNotice &&
+                  bp.subscription.isNotEmpty)
                 _buildSubscriptionBanner(context),
-              if (bp.isDemo && !_dismissedDemoNotice)
-                _buildDemoNotice(),
+              if (bp.isDemo && !_dismissedDemoNotice) _buildDemoNotice(),
               const SizedBox(height: 16),
               FadeInScale(
                 delay: const Duration(milliseconds: 100),
@@ -118,13 +129,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: CircularProgressIndicator(strokeWidth: 2.5, color: kGold),
           ),
           const SizedBox(height: 16),
-          const Text(
-            'Connecting to server...',
-            style: TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.w500),
+          Text(
+            bp.connectionError ?? 'Connecting to server...',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: bp.connectionError != null ? kDanger : Colors.white70,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
-            'This may take a moment on first load',
+            bp.connectionError != null
+                ? 'Both backend servers were checked.'
+                : 'This may take a moment on first load',
             style: TextStyle(color: kTextSecondary, fontSize: 12),
           ),
           const SizedBox(height: 24),
@@ -139,8 +157,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               child: const Text(
                 'Retry',
-                style: TextStyle(color: kGold, fontSize: 13, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                    color: kGold, fontSize: 13, fontWeight: FontWeight.bold),
               ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnectionErrorNotice(String message) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: kDanger.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: kDanger.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off_rounded, color: kDanger, size: 18),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: kDanger, fontSize: 12, height: 1.3),
+            ),
+          ),
+          const SizedBox(width: 8),
+          GestureDetector(
+            onTap: hapt(() => context.read<BotProvider>().refresh()),
+            child: const Text(
+              'RETRY',
+              style: TextStyle(
+                  color: kGold, fontSize: 11, fontWeight: FontWeight.bold),
             ),
           ),
         ],
@@ -192,12 +243,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ).createShader(bounds),
                         blendMode: BlendMode.srcIn,
                         child: const Text('QuantoraFX',
-                          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900,
-                            color: Colors.white, letterSpacing: 1.5, height: 1.2)),
+                            style: TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
+                                letterSpacing: 1.5,
+                                height: 1.2)),
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text('AI-Powered Forex Trading',
+                    Text(
+                      'AI-Powered Forex Trading',
                       style: TextStyle(
                         fontSize: 11,
                         fontStyle: FontStyle.italic,
@@ -222,7 +278,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [_buildSubscriptionBtn()]),
+          Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [_buildSubscriptionBtn()]),
           const SizedBox(height: 12),
           Container(height: 1, color: Colors.white.withValues(alpha: 0.04)),
           const SizedBox(height: 20),
@@ -232,12 +290,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('MARKET BIAS', style: TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
+                    const Text('MARKET BIAS',
+                        style: TextStyle(
+                            color: kTextSecondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.8)),
                     const SizedBox(height: 6),
                     Row(
                       children: [
                         Icon(
-                          isBullish ? Icons.trending_up_rounded : Icons.trending_down_rounded,
+                          isBullish
+                              ? Icons.trending_up_rounded
+                              : Icons.trending_down_rounded,
                           color: isBullish ? kSuccess : kDanger,
                           size: 20,
                         ),
@@ -255,7 +320,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         Text(
                           'STR: ${s.biasStrength}%',
                           style: TextStyle(
-                            color: (isBullish ? kSuccess : kDanger).withValues(alpha: 0.5),
+                            color: (isBullish ? kSuccess : kDanger)
+                                .withValues(alpha: 0.5),
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                           ),
@@ -268,7 +334,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  const Text('BALANCE', style: TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
+                  const Text('BALANCE',
+                      style: TextStyle(
+                          color: kTextSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.8)),
                   const SizedBox(height: 2),
                   Text(
                     '\$${s.balance.toStringAsFixed(2)}',
@@ -281,9 +352,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                   const SizedBox(height: 2),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                     decoration: BoxDecoration(
-                      color: (s.dailyPnl >= 0 ? kSuccess : kDanger).withValues(alpha: 0.1),
+                      color: (s.dailyPnl >= 0 ? kSuccess : kDanger)
+                          .withValues(alpha: 0.1),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
@@ -302,7 +375,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 16),
           Row(
             children: [
-              const Text('OPEN POSITIONS', style: TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 0.8)),
+              const Text('OPEN POSITIONS',
+                  style: TextStyle(
+                      color: kTextSecondary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.8)),
               const SizedBox(width: 10),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -328,19 +406,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildLogo() {
     return Container(
-      width: 48, height: 48,
+      width: 48,
+      height: 48,
       decoration: BoxDecoration(
         gradient: LinearGradient(
           colors: [kGold.withValues(alpha: 0.3), kGold.withValues(alpha: 0.05)],
-          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: kGold.withValues(alpha: 0.2)),
-        boxShadow: [BoxShadow(color: kGold.withValues(alpha: 0.1), blurRadius: 8, spreadRadius: 1)],
+        boxShadow: [
+          BoxShadow(
+              color: kGold.withValues(alpha: 0.1),
+              blurRadius: 8,
+              spreadRadius: 1)
+        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.asset('assets/images/logo.png', width: 48, height: 48, fit: BoxFit.cover),
+        child: Image.asset('assets/images/logo.png',
+            width: 48, height: 48, fit: BoxFit.cover),
       ),
     );
   }
@@ -367,13 +453,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           if (isConnecting)
             const SizedBox(
-              width: 8, height: 8,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: Colors.amber),
+              width: 8,
+              height: 8,
+              child: CircularProgressIndicator(
+                  strokeWidth: 1.5, color: Colors.amber),
             ),
           if (isConnecting) const SizedBox(width: 4),
           Text(
             displayState.replaceAll('_', ' '),
-            style: TextStyle(color: displayColor, fontWeight: FontWeight.w700, fontSize: 9, letterSpacing: 0.6),
+            style: TextStyle(
+                color: displayColor,
+                fontWeight: FontWeight.w700,
+                fontSize: 9,
+                letterSpacing: 0.6),
           ),
         ],
       ),
@@ -382,7 +474,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildSubscriptionBtn() {
     return GestureDetector(
-      onTap: hapt(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen()))),
+      onTap: hapt(() => Navigator.push(context,
+          MaterialPageRoute(builder: (_) => const SubscriptionScreen()))),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
@@ -393,9 +486,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.credit_card_rounded, color: kGold.withValues(alpha: 0.7), size: 12),
+            Icon(Icons.credit_card_rounded,
+                color: kGold.withValues(alpha: 0.7), size: 12),
             const SizedBox(width: 4),
-            Text('SUBSCRIPTION', style: TextStyle(color: kGold.withValues(alpha: 0.7), fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 0.4)),
+            Text('SUBSCRIPTION',
+                style: TextStyle(
+                    color: kGold.withValues(alpha: 0.7),
+                    fontSize: 9,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4)),
           ],
         ),
       ),
@@ -419,7 +518,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 const SizedBox(height: 6),
                 for (int i = 0; i < quotes.length; i++) ...[
                   if (i > 0)
-                    Divider(height: 18, color: Colors.white.withValues(alpha: 0.05)),
+                    Divider(
+                        height: 18,
+                        color: Colors.white.withValues(alpha: 0.05)),
                   _quoteRow(quotes[i]),
                 ],
               ],
@@ -431,23 +532,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        _priceItem('BID', (s?.bid ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kTextPrimary),
+        _priceItem('BID', (s?.bid ?? 0).toStringAsFixed(s?.priceDecimals ?? 2),
+            kTextPrimary),
         _divider(),
-        _priceItem('ASK', (s?.ask ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kTextPrimary),
+        _priceItem('ASK', (s?.ask ?? 0).toStringAsFixed(s?.priceDecimals ?? 2),
+            kTextPrimary),
         _divider(),
-        _priceItem('SPREAD', (s?.spread ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kGold),
+        _priceItem('SPREAD',
+            (s?.spread ?? 0).toStringAsFixed(s?.priceDecimals ?? 2), kGold),
       ],
     );
   }
 
   Widget _quoteHeader() {
-    const style = TextStyle(color: kTextSecondary, fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 0.8);
+    const style = TextStyle(
+        color: kTextSecondary,
+        fontSize: 9,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.8);
     return const Row(
       children: [
         Expanded(flex: 4, child: Text('PAIR', style: style)),
-        Expanded(flex: 3, child: Text('BID', textAlign: TextAlign.right, style: style)),
-        Expanded(flex: 3, child: Text('ASK', textAlign: TextAlign.right, style: style)),
-        Expanded(flex: 3, child: Text('SPREAD', textAlign: TextAlign.right, style: style)),
+        Expanded(
+            flex: 3,
+            child: Text('BID', textAlign: TextAlign.right, style: style)),
+        Expanded(
+            flex: 3,
+            child: Text('ASK', textAlign: TextAlign.right, style: style)),
+        Expanded(
+            flex: 3,
+            child: Text('SPREAD', textAlign: TextAlign.right, style: style)),
       ],
     );
   }
@@ -463,14 +577,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Container(
                 width: 6,
                 height: 6,
-                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                decoration:
+                    BoxDecoration(color: dotColor, shape: BoxShape.circle),
               ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   q.symbol,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: kTextPrimary, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: -0.2),
+                  style: const TextStyle(
+                      color: kTextPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2),
                 ),
               ),
             ],
@@ -481,7 +600,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Text(
             q.bid.toStringAsFixed(q.digits),
             textAlign: TextAlign.right,
-            style: const TextStyle(color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+                color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),
         Expanded(
@@ -489,7 +609,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Text(
             q.ask.toStringAsFixed(q.digits),
             textAlign: TextAlign.right,
-            style: const TextStyle(color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+                color: kTextPrimary, fontSize: 14, fontWeight: FontWeight.w700),
           ),
         ),
         Expanded(
@@ -497,7 +618,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           child: Text(
             q.spread.toStringAsFixed(q.digits),
             textAlign: TextAlign.right,
-            style: const TextStyle(color: kGold, fontSize: 12, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+                color: kGold, fontSize: 12, fontWeight: FontWeight.w600),
           ),
         ),
       ],
@@ -516,7 +638,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _priceItem(String label, String value, Color valueColor) {
     return Column(
       children: [
-        Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w600, letterSpacing: 1.0)),
+        Text(label,
+            style: const TextStyle(
+                color: kTextSecondary,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.0)),
         const SizedBox(height: 6),
         Text(
           value,
@@ -538,14 +665,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final netSign = net >= 0 ? '+' : '';
     final curve = bp.yearlyCurve.isNotEmpty ? bp.yearlyCurve : bp.equityCurve;
     return GestureDetector(
-      onTap: hapt(() => Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()))),
+      onTap: hapt(() => Navigator.push(
+          context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()))),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           color: kDarkCard,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(color: Colors.white.withValues(alpha: 0.04)),
-          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.18), blurRadius: 10, offset: const Offset(0, 4))],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 10,
+                offset: const Offset(0, 4))
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -556,20 +689,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Net P&L', style: TextStyle(color: kTextSecondary, fontSize: 11, fontWeight: FontWeight.w500)),
+                      const Text('Net P&L',
+                          style: TextStyle(
+                              color: kTextSecondary,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500)),
                       const SizedBox(height: 4),
                       Text(
-                        p == null ? '--' : '$netSign\$${net.toStringAsFixed(2)}',
-                        style: TextStyle(color: p == null ? kTextPrimary : netColor, fontSize: 24, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                        p == null
+                            ? '--'
+                            : '$netSign\$${net.toStringAsFixed(2)}',
+                        style: TextStyle(
+                            color: p == null ? kTextPrimary : netColor,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5),
                       ),
                     ],
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(color: kGold.withValues(alpha: 0.10), borderRadius: BorderRadius.circular(10), border: Border.all(color: kGold.withValues(alpha: 0.18))),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                      color: kGold.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: kGold.withValues(alpha: 0.18))),
                   child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('Details', style: TextStyle(color: kGold, fontSize: 11, fontWeight: FontWeight.w700)),
+                    Text('Details',
+                        style: TextStyle(
+                            color: kGold,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700)),
                     SizedBox(width: 4),
                     Icon(Icons.arrow_forward_rounded, color: kGold, size: 13),
                   ]),
@@ -579,20 +730,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
             const SizedBox(height: 14),
             Row(
               children: [
-                _miniStat('Win rate', p != null ? '${p.winRate.toStringAsFixed(0)}%' : '--', kSuccess),
-                _miniStat('Profit factor', p != null ? p.profitFactor.toStringAsFixed(2) : '--', kGold),
-                _miniStat('Trades', p != null ? '${p.totalTrades}' : '--', kInfo),
+                _miniStat(
+                    'Win rate',
+                    p != null ? '${p.winRate.toStringAsFixed(0)}%' : '--',
+                    kSuccess),
+                _miniStat(
+                    'Profit factor',
+                    p != null ? p.profitFactor.toStringAsFixed(2) : '--',
+                    kGold),
+                _miniStat(
+                    'Trades', p != null ? '${p.totalTrades}' : '--', kInfo),
               ],
             ),
             if (curve.length >= 2) ...[
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: SizedBox(height: 120, child: IgnorePointer(child: EquityChart(data: curve))),
+                child: SizedBox(
+                    height: 120,
+                    child: IgnorePointer(child: EquityChart(data: curve))),
               ),
             ] else ...[
               const SizedBox(height: 10),
-              Text('Tap to view full analytics and equity curve', style: TextStyle(color: kTextMuted, fontSize: 11)),
+              Text('Tap to view full analytics and equity curve',
+                  style: TextStyle(color: kTextMuted, fontSize: 11)),
             ],
           ],
         ),
@@ -605,9 +766,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w500)),
+          Text(label,
+              style: const TextStyle(
+                  color: kTextSecondary,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w500)),
           const SizedBox(height: 4),
-          Text(value, style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w700)),
+          Text(value,
+              style: TextStyle(
+                  color: color, fontSize: 15, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -617,7 +784,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (v >= 1000) return '${(v / 1000).toStringAsFixed(1)}k';
     return v.toStringAsFixed(0);
   }
-
 
   Widget _buildWithdrawNotice() {
     return Padding(
@@ -636,14 +802,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Expanded(
               child: Text(
                 'For optimal performance, avoid withdrawing from your broker account until the next subscription cycle.',
-                style: TextStyle(color: Colors.amber.shade200, fontSize: 12, height: 1.3),
+                style: TextStyle(
+                    color: Colors.amber.shade200, fontSize: 12, height: 1.3),
               ),
             ),
             GestureDetector(
-              onTap: hapt(() => setState(() => _dismissedWithdrawNotice = true)),
+              onTap:
+                  hapt(() => setState(() => _dismissedWithdrawNotice = true)),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
-                child: Icon(Icons.close_rounded, color: Colors.amber.shade400, size: 18),
+                child: Icon(Icons.close_rounded,
+                    color: Colors.amber.shade400, size: 18),
               ),
             ),
           ],
@@ -658,7 +827,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: GestureDetector(
         onTap: hapt(() {
           _dismissedSubscriptionNotice = true;
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const SubscriptionScreen()));
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const SubscriptionScreen()));
         }),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -674,14 +844,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
               Expanded(
                 child: Text(
                   'Your free instance has been exhausted. Subscribe to continue using the service.',
-                  style: TextStyle(color: Colors.orange.shade200, fontSize: 12, height: 1.3),
+                  style: TextStyle(
+                      color: Colors.orange.shade200, fontSize: 12, height: 1.3),
                 ),
               ),
               GestureDetector(
-                onTap: hapt(() => setState(() => _dismissedSubscriptionNotice = true)),
+                onTap: hapt(
+                    () => setState(() => _dismissedSubscriptionNotice = true)),
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8),
-                  child: Icon(Icons.close_rounded, color: Colors.orange.shade400, size: 18),
+                  child: Icon(Icons.close_rounded,
+                      color: Colors.orange.shade400, size: 18),
                 ),
               ),
             ],
@@ -708,14 +881,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Expanded(
               child: Text(
                 'Demo account connection is always free. Live accounts have a monthly quota with subscription.',
-                style: TextStyle(color: Colors.blue.shade200, fontSize: 12, height: 1.3),
+                style: TextStyle(
+                    color: Colors.blue.shade200, fontSize: 12, height: 1.3),
               ),
             ),
             GestureDetector(
               onTap: hapt(() => _dismissDemoNotice()),
               child: Padding(
                 padding: const EdgeInsets.only(left: 8),
-                child: Icon(Icons.close_rounded, color: Colors.blue.shade400, size: 18),
+                child: Icon(Icons.close_rounded,
+                    color: Colors.blue.shade400, size: 18),
               ),
             ),
           ],
@@ -723,6 +898,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
   Color _stateColor(String state) {
     switch (state) {
       case 'IN_TRADE':
