@@ -141,7 +141,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           const SizedBox(height: 6),
           Text(
             bp.connectionError != null
-                ? 'Both backend servers were checked.'
+                ? 'Please try again in a moment.'
                 : 'This may take a moment on first load',
             style: TextStyle(color: kTextSecondary, fontSize: 12),
           ),
