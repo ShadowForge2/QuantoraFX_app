@@ -234,8 +234,7 @@ class BotProvider extends ChangeNotifier {
   void _markUrlHealthy(String url, {bool notify = true}) {
     _failedUrls.remove(url);
     final wasUnreachable = !_backendReady ||
-        _connectionError == _serverUnreachableMessage ||
-        (_connectionError ?? '').startsWith('Network error:');
+        _connectionError == _serverUnreachableMessage;
     if (_activeUrl != url) {
       _baseUrls.remove(url);
       _baseUrls.insert(0, url);
@@ -243,8 +242,7 @@ class BotProvider extends ChangeNotifier {
     }
     _backendReady = true;
     _serverUnreachableLogged = false;
-    if (_connectionError == _serverUnreachableMessage ||
-        (_connectionError ?? '').startsWith('Network error:')) {
+    if (_connectionError == _serverUnreachableMessage) {
       _connectionError = null;
     }
     if (notify && wasUnreachable) notifyListeners();
@@ -259,7 +257,7 @@ class BotProvider extends ChangeNotifier {
     _connectionError = _serverUnreachableMessage;
     if (!_serverUnreachableLogged) {
       _serverUnreachableLogged = true;
-      addLog('Server unreachable. Tried both servers.', level: 'ERROR');
+      addLog(_serverUnreachableMessage, level: 'ERROR');
     } else if (changed) {
       notifyListeners();
     }
@@ -276,32 +274,6 @@ class BotProvider extends ChangeNotifier {
     } catch (_) {
       return {'error': body};
     }
-  }
-
-  String _networkError(Object error) {
-    final msg = error.toString();
-    final low = msg.toLowerCase();
-    if (msg.contains('Failed host lookup') ||
-        msg.contains('No address associated with hostname') ||
-        msg.contains('nodename nor servname') ||
-        msg.contains('SocketException')) {
-      return 'Network error: could not reach the server. Check internet connection or DNS.';
-    }
-    if (error is TimeoutException || low.contains('timed out')) {
-      return 'Network error: server took too long to respond.';
-    }
-    if (msg.contains('ClientException') ||
-        low.contains('failed to fetch') ||
-        low.contains('xmlhttprequest error') ||
-        low.contains('networkerror')) {
-      return 'Network error: connection to server failed.';
-    }
-    if (msg.contains('FormatException')) {
-      return 'Server returned an invalid response.';
-    }
-    return msg
-        .replaceFirst(RegExp(r'^Exception:\s*'), '')
-        .replaceFirst(RegExp(r'^(GET|POST|DELETE|PUT)\s+[^:]+:\s*'), '');
   }
 
   Future<http.Response> _request(
@@ -417,9 +389,9 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
       } else if (error != null) {
         _connecting = false;
-        _connectionError = error;
+        _connectionError = _serverUnreachableMessage;
         _connectionStatusTimer?.cancel();
-        addLog('Connection failed: $error', level: 'ERROR');
+        addLog(_serverUnreachableMessage, level: 'ERROR');
         notifyListeners();
       }
     } catch (e) {
@@ -1047,14 +1019,14 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      addLog('Failed to start: ${result['error']}', level: 'ERROR');
-      _connectionError = result['error'];
+      addLog(_serverUnreachableMessage, level: 'ERROR');
+      _connectionError = _serverUnreachableMessage;
       notifyListeners();
       return false;
     } catch (e) {
       _startProgress = null;
-      _connectionError = _networkError(e);
-      addLog('Failed to start bot: ${_networkError(e)}', level: 'ERROR');
+      _connectionError = _serverUnreachableMessage;
+      addLog(_serverUnreachableMessage, level: 'ERROR');
       notifyListeners();
       return false;
     }
@@ -1085,11 +1057,10 @@ class BotProvider extends ChangeNotifier {
       addLog('Bot stopped successfully', level: 'WARNING');
       notifyListeners();
       return null;
-    } catch (e) {
-      final msg = e.toString();
-      addLog('Failed to stop bot: $msg', level: 'ERROR');
+    } catch (_) {
+      addLog(_serverUnreachableMessage, level: 'ERROR');
       notifyListeners();
-      return msg;
+      return _serverUnreachableMessage;
     }
   }
 
@@ -1102,9 +1073,9 @@ class BotProvider extends ChangeNotifier {
       _state = _state?.copyWith(state: 'IDLE', openPositions: 0);
       notifyListeners();
       return result;
-    } catch (e) {
-      addLog('Failed to close positions: $e', level: 'ERROR');
-      return {'message': 'Failed: $e', 'closed_count': 0};
+    } catch (_) {
+      addLog(_serverUnreachableMessage, level: 'ERROR');
+      return {'message': _serverUnreachableMessage, 'closed_count': 0};
     }
   }
 
@@ -1200,7 +1171,6 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
     }
 
-    Object? lastError;
     try {
       await _get('/api/device/status');
     } catch (_) {
@@ -1212,7 +1182,7 @@ class BotProvider extends ChangeNotifier {
           await _resolveUrl();
           addLog('Retrying account save...');
         } else {
-          addLog('Connecting to $baseUrl...');
+          addLog('Connecting...');
         }
         final res = await _postLong('/api/device/accounts', {
           'api_key': apiKey,
@@ -1228,10 +1198,7 @@ class BotProvider extends ChangeNotifier {
           );
           return null;
         }
-        lastError =
-            Exception(res['error']?.toString() ?? 'Failed to save account.');
       } catch (e) {
-        lastError = e;
         final msg = e.toString().toLowerCase();
         final transient = e is TimeoutException ||
             msg.contains('timed out') ||
@@ -1260,14 +1227,10 @@ class BotProvider extends ChangeNotifier {
     }
 
     _connecting = false;
-    final Object? err = lastError;
-    final clean = err == null
-        ? 'Failed to save account. Please try again.'
-        : _networkError(err);
-    addLog('Failed to save account: $clean', level: 'ERROR');
-    _connectionError = clean;
+    addLog(_serverUnreachableMessage, level: 'ERROR');
+    _connectionError = _serverUnreachableMessage;
     notifyListeners();
-    return clean;
+    return _serverUnreachableMessage;
   }
 
   Future<void> resolveEmailPermissionPending() async {
@@ -1506,8 +1469,9 @@ class BotProvider extends ChangeNotifier {
       await prefs.setString(_configKey, jsonEncode(_config.toJson()));
       addLog('Settings saved locally', level: 'INFO');
       return true;
-    } catch (e) {
-      addLog('Failed to save settings: $e', level: 'ERROR');
+    } catch (_) {
+      addLog('Settings could not be saved. Please try again.',
+          level: 'ERROR');
       return false;
     }
   }
