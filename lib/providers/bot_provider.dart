@@ -229,14 +229,8 @@ class BotProvider extends ChangeNotifier {
     try {
       final r = await _client
           .get(Uri.parse('$url/health'))
-          .timeout(const Duration(seconds: 25));
-      if (r.statusCode != 200) return false;
-      final body = jsonDecode(r.body);
-      if (body is Map<String, dynamic>) {
-        final status = body['status']?.toString().toLowerCase();
-        return status == 'healthy' || status == 'ok';
-      }
-      return false;
+          .timeout(_probeTimeout);
+      return r.statusCode == 200;
     } catch (e) {
       debugPrint('_probeUrl failed: $url -> $e');
       return false;
@@ -314,7 +308,8 @@ class BotProvider extends ChangeNotifier {
   Map<String, String> get _getHeaders => _device.headers;
 
   static const _timeout = Duration(seconds: 20);
-  static const _longTimeout = Duration(seconds: 45);
+  static const _probeTimeout = Duration(seconds: 30);
+  static const _longTimeout = Duration(seconds: 60);
 
   Map<String, dynamic> _decodeMap(String body) {
     try {
@@ -1180,21 +1175,6 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
     var ident = identifier.trim().toLowerCase();
     addLog('Saving account: $ident');
-    final reachable = await _resolveUrl(force: true);
-    if (!reachable) {
-      _connecting = false;
-      final message = _failureMessage(_accountSaveErrorMessage);
-      _connectionError = message;
-      addLog(message, level: 'ERROR');
-      notifyListeners();
-      return message;
-    }
-    try {
-      final status = await _get('/api/device/status');
-      if (status['needs_registration'] == true) {
-        addLog('No saved account found. Registering...');
-      }
-    } catch (_) {}
 
     Future<bool> confirmSaved() async {
       try {
@@ -1237,15 +1217,10 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
     }
 
-    try {
-      await _get('/api/device/status');
-    } catch (_) {
-      await _resolveUrl();
-    }
     for (int attempt = 0; attempt < 3; attempt++) {
       try {
         if (attempt > 0) {
-          await _resolveUrl();
+          if (!await _resolveUrl()) break;
           addLog('Retrying account save...');
         } else {
           addLog('Validating Capital.com credentials...');
@@ -1275,6 +1250,14 @@ class BotProvider extends ChangeNotifier {
           return null;
         }
       } catch (e) {
+        if (_serverUnreachable) {
+          _connecting = false;
+          final message = _failureMessage(_accountSaveErrorMessage);
+          _connectionError = message;
+          addLog(message, level: 'ERROR');
+          notifyListeners();
+          return message;
+        }
         final credentialError = _friendlyError(e, _accountSaveErrorMessage);
         if (credentialError == invalidCredentialsMessage) {
           _connecting = false;
@@ -1294,16 +1277,17 @@ class BotProvider extends ChangeNotifier {
             msg.contains('xmlhttprequest') ||
             msg.contains('connection');
         // Save may have completed server-side but response was lost.
-        for (int i = 0; i < (transient ? 6 : 1); i++) {
+        final confirmAttempts = transient && !_serverUnreachable ? 2 : 1;
+        for (int i = 0; i < confirmAttempts; i++) {
           if (await confirmSaved()) {
             await afterSave(alreadySaved: true, confirmed: true);
             return null;
           }
-          if (transient && i < 5) {
-            await Future.delayed(Duration(seconds: 2 + (i > 2 ? 2 : 0)));
+          if (i + 1 < confirmAttempts) {
+            await Future.delayed(const Duration(seconds: 2));
           }
         }
-        if (attempt < 2 && transient) {
+        if (attempt < 2 && transient && !_serverUnreachable) {
           await Future.delayed(const Duration(seconds: 2));
           continue;
         }
