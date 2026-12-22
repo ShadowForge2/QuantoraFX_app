@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -62,11 +62,7 @@ class DeviceProvider extends ChangeNotifier {
     return cooldown - elapsed;
   }
 
-  bool get canEditCredentials =>
-      !_accountTied &&
-      (_credentialsSavedAt == null ||
-          DateTime.now().difference(_credentialsSavedAt!) >=
-              const Duration(hours: 24));
+  bool get canEditCredentials => true;
 
   DeviceProvider() {
     _bootstrap();
@@ -109,7 +105,8 @@ class DeviceProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
 
     _deviceId = await sec.getDeviceId();
-    if (_deviceId == null) {
+    if (_deviceId == null ||
+        !RegExp(r'^QFX\d{6}$').hasMatch(_deviceId!.trim())) {
       _deviceId = _generateFingerprint();
       await sec.setDeviceId(_deviceId!);
     }

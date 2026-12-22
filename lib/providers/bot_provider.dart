@@ -39,6 +39,7 @@ class BotProvider extends ChangeNotifier {
   String? _activeUrl;
   Future<bool>? _resolveInFlight;
   DateTime? _lastHealthCheck;
+  DateTime? _lastSuccessfulResponseAt;
   bool _serverUnreachableLogged = false;
   final Set<String> _failedUrls = <String>{};
   int? _navigateToTab;
@@ -60,13 +61,10 @@ class BotProvider extends ChangeNotifier {
   EmailPrefs _emailPrefs = const EmailPrefs();
   bool _emailPermissionPending = false;
 
-  static const _maxRestoreAttempts = 3;
-
-  int _restoreAttempts = 0;
   String? _lastRestoreEmail;
   String? _restoredEmail;
+  String? _restoreError;
   bool _restoreSucceededThisSession = false;
-  bool _restoreLimitLogged = false;
   int _restoreEpoch = 0;
   Future<bool>? _restoreInFlight;
 
@@ -90,6 +88,8 @@ class BotProvider extends ChangeNotifier {
       'Bot could not be stopped. Please try again.';
   static const _closePositionsErrorMessage =
       'Positions could not be closed. Please try again.';
+  static const invalidCredentialsMessage =
+      'Invalid credentials. Update your API key and password.';
 
   static List<String> _baseUrls = [
     'https://quantorafx-scalping-machine.onrender.com',
@@ -146,16 +146,42 @@ class BotProvider extends ChangeNotifier {
   bool get emailPermissionPending => _emailPermissionPending;
   bool get connecting => _connecting;
   String? get connectionError => _connectionError;
+  String? get restoreError => _restoreError;
   String? get startProgress => _startProgress;
 
   String _failureMessage(String fallback) =>
       _serverUnreachable ? _serverUnreachableMessage : fallback;
+
+  String _friendlyError(Object error, String fallback) {
+    if (_serverUnreachable) return _serverUnreachableMessage;
+    final text = error.toString().toLowerCase();
+    if (text.contains('invalid credential') ||
+        text.contains('authentication failed') ||
+        text.contains('auth failed') ||
+        text.contains('auth_locked') ||
+        text.contains('unauthorized') ||
+        text.contains('api key') ||
+        text.contains('password') ||
+        text.contains('401')) {
+      return invalidCredentialsMessage;
+    }
+    if (text.contains('bot connection')) return _botConnectionErrorMessage;
+    return fallback;
+  }
 
   Future<bool> _resolveUrl({bool force = false}) {
     final inFlight = _resolveInFlight;
     if (inFlight != null) {
       if (!force) return inFlight;
       return inFlight.then((_) => _resolveUrlNow());
+    }
+    final recentSuccess = _lastSuccessfulResponseAt;
+    if (!force &&
+        _backendReady &&
+        _activeUrl != null &&
+        recentSuccess != null &&
+        DateTime.now().difference(recentSuccess) < const Duration(seconds: 30)) {
+      return Future.value(true);
     }
     final lastCheck = _lastHealthCheck;
     if (!force &&
@@ -199,7 +225,7 @@ class BotProvider extends ChangeNotifier {
     try {
       final r = await _client
           .get(Uri.parse('$url/health'))
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 25));
       if (r.statusCode != 200) return false;
       final body = jsonDecode(r.body);
       if (body is Map<String, dynamic>) {
@@ -258,6 +284,7 @@ class BotProvider extends ChangeNotifier {
     _backendReady = true;
     _serverUnreachable = false;
     _serverUnreachableLogged = false;
+    _logs.removeWhere((entry) => entry.message == _serverUnreachableMessage);
     if (_connectionError == _serverUnreachableMessage) {
       _connectionError = null;
     }
@@ -324,6 +351,7 @@ class BotProvider extends ChangeNotifier {
               '_request $method $path via $url returned ${r.statusCode}');
           continue;
         }
+        _lastSuccessfulResponseAt = DateTime.now();
         _markUrlHealthy(url);
         return r;
       } catch (e) {
@@ -1136,8 +1164,7 @@ class BotProvider extends ChangeNotifier {
     _lastRestoreEmail = ident;
     _restoredEmail = ident;
     _restoreSucceededThisSession = true;
-    _restoreAttempts = 0;
-    _restoreLimitLogged = false;
+    _restoreError = null;
     _restoreEpoch++;
   }
 
@@ -1221,6 +1248,14 @@ class BotProvider extends ChangeNotifier {
           return null;
         }
       } catch (e) {
+        final credentialError = _friendlyError(e, _accountSaveErrorMessage);
+        if (credentialError == invalidCredentialsMessage) {
+          _connecting = false;
+          _connectionError = credentialError;
+          addLog(credentialError, level: 'ERROR');
+          notifyListeners();
+          return credentialError;
+        }
         final msg = e.toString().toLowerCase();
         final transient = e is TimeoutException ||
             msg.contains('timed out') ||
@@ -1271,8 +1306,19 @@ class BotProvider extends ChangeNotifier {
       _restoreSucceededThisSession = false;
     }
     _lastRestoreEmail = ident;
-    _restoreAttempts = 0;
-    _restoreLimitLogged = false;
+    _restoreError = null;
+  }
+
+  Future<bool> accountExists(String email) async {
+    final ident = email.trim().toLowerCase();
+    if (ident.isEmpty) return false;
+    try {
+      final data = await _get(
+          '/api/device/account/exists?identifier=${Uri.encodeQueryComponent(ident)}');
+      return data['exists'] == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> beginEmailSession(String email, {bool force = false}) async {
@@ -1283,8 +1329,7 @@ class BotProvider extends ChangeNotifier {
     _restoredEmail = null;
     _restoreSucceededThisSession = false;
     _restoreInFlight = null;
-    _restoreAttempts = 0;
-    _restoreLimitLogged = false;
+    _restoreError = null;
     _restoreEpoch++;
     _invalidateAccountsCache();
     if (force || switched) {
@@ -1327,20 +1372,8 @@ class BotProvider extends ChangeNotifier {
       _lastRestoreEmail = ident;
       _restoredEmail = null;
       _restoreSucceededThisSession = false;
-      _restoreAttempts = 0;
-      _restoreLimitLogged = false;
     }
-    if (_restoreAttempts >= _maxRestoreAttempts) {
-      if (!_restoreLimitLogged) {
-        _restoreLimitLogged = true;
-        addLog(
-            'Account restore paused after $_maxRestoreAttempts attempts. Sign in again to retry.',
-            level: 'WARNING');
-        notifyListeners();
-      }
-      return false;
-    }
-    _restoreAttempts++;
+    _restoreError = null;
     final future = _restoreAccountByEmailOnce(ident);
     _restoreInFlight = future;
     try {
@@ -1383,10 +1416,14 @@ class BotProvider extends ChangeNotifier {
         await _fetchAll(force: true);
         return true;
       }
-      addLog('No saved account found for this email.', level: 'WARNING');
+      _restoreError = 'No saved account found for this email.';
+      addLog(_restoreError!, level: 'WARNING');
     } catch (e) {
-      debugPrint('restoreAccountByEmail failed: $e');
-      addLog('Account restore failed. Please try again.', level: 'ERROR');
+      final message = _friendlyError(
+          e, 'Account restore failed. Please try again.');
+      _restoreError = message;
+      debugPrint('restoreAccountByEmail failed: $message');
+      addLog(message, level: 'ERROR');
       try {
         final accounts = await getAccounts(force: true);
         final existing =
@@ -1426,8 +1463,7 @@ class BotProvider extends ChangeNotifier {
     _lastRestoreEmail = null;
     _restoredEmail = null;
     _restoreSucceededThisSession = false;
-    _restoreAttempts = 0;
-    _restoreLimitLogged = false;
+    _restoreError = null;
     _restoreEpoch++;
     // Clear local account-bound state to avoid stale live/demo leakage.
     _state = null;

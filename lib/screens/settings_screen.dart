@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
 import '../providers/bot_provider.dart';
@@ -26,6 +26,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _checkedAccounts = false;
   bool _loadingAccounts = false;
   bool _restoring = false;
+  bool _checkingRestore = false;
+  bool _canRestoreEmail = false;
+  String _lastRestoreCheckEmail = '';
   int _lastRestoreEpoch = -1;
   late AnimationController _pulseCtrl;
   late Animation<double> _pulseAnim;
@@ -46,7 +49,45 @@ class _SettingsScreenState extends State<SettingsScreen>
     final bp = context.watch<BotProvider>();
     if (_lastRestoreEpoch == -1 || _lastRestoreEpoch != bp.restoreEpoch) {
       _lastRestoreEpoch = bp.restoreEpoch;
+      _lastRestoreCheckEmail = '';
       _loadSavedAccounts();
+      _refreshRestoreAvailability();
+    } else {
+      _refreshRestoreAvailability();
+    }
+  }
+
+  Future<void> _refreshRestoreAvailability() async {
+    final email = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+    if (email.isEmpty) {
+      if (_canRestoreEmail || _checkingRestore) {
+        setState(() {
+          _canRestoreEmail = false;
+          _checkingRestore = false;
+          _lastRestoreCheckEmail = '';
+        });
+      }
+      return;
+    }
+    if (_checkingRestore || _lastRestoreCheckEmail == email) return;
+    _lastRestoreCheckEmail = email;
+    setState(() => _checkingRestore = true);
+    try {
+      final exists = await context.read<BotProvider>().accountExists(email);
+      if (!mounted) return;
+      final current = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+      if (current != email) return;
+      setState(() {
+        _canRestoreEmail = exists;
+        _checkingRestore = false;
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _canRestoreEmail = false;
+          _checkingRestore = false;
+        });
+      }
     }
   }
 
@@ -106,13 +147,14 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (restored) {
         await _loadSavedAccounts(force: true);
         if (!mounted) return;
-        _snack('Account restored.');
+        final msg = bp.restoreError;
+        _snack((msg == null || msg.isEmpty) ? 'Account restored.' : msg);
       } else {
-        _snack('Could not restore this account right now. Please try again.');
+        _snack(bp.restoreError ?? BotProvider.invalidCredentialsMessage);
       }
-    } catch (e) {
+    } catch (_) {
       if (mounted) {
-        _snack('Could not restore this account right now. Please try again.');
+        _snack(context.read<BotProvider>().restoreError ?? BotProvider.invalidCredentialsMessage);
       }
     } finally {
       if (mounted) {
@@ -128,13 +170,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     _identifierCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
-  }
-
-  String _formatDuration(Duration? d) {
-    if (d == null || d == Duration.zero) return '';
-    final h = d.inHours;
-    final m = d.inMinutes.remainder(60);
-    return '${h}h ${m}m';
   }
 
   String? _savedApiKey;
@@ -207,11 +242,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       _saveProgress = 'Validating credentials...';
     });
     final error = await bp.addAccount(apiKey, identifier, password, _isDemo);
-    if (mounted)
+    if (mounted) {
       setState(() {
         _saving = false;
         _saveProgress = null;
       });
+    }
     if (error == null && mounted) {
       _savedApiKey = apiKey;
       _savedIdentifier = identifier;
@@ -369,7 +405,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             ],
           ),
         ] else ...[
-          if (device.hasTradingEmail) ...[
+          if (device.hasTradingEmail && _canRestoreEmail) ...[
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(10),
@@ -379,7 +415,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 border: Border.all(color: kGold.withValues(alpha: 0.25)),
               ),
               child: Text(
-                'Already connected before? Restore the saved account for ${device.tradingEmail} without re-entering credentials.',
+                'A saved account was found for ${device.tradingEmail}. Restore it or enter new credentials below.',
                 style: TextStyle(color: kGold, fontSize: 12, height: 1.3),
               ),
             ),
@@ -409,6 +445,17 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ),
             const SizedBox(height: 12),
+          ] else if (device.hasTradingEmail && _checkingRestore) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(
+                children: [
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: kGold)),
+                  const SizedBox(width: 8),
+                  Text('Checking saved account...', style: TextStyle(color: kTextSecondary, fontSize: 12)),
+                ],
+              ),
+            ),
           ],
           _field('API Key', _apiKeyCtrl),
           const SizedBox(height: 8),
@@ -445,56 +492,20 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
           const SizedBox(height: 6),
           _demoToggle(),
-          if (!device.canEditCredentials && _isEditing) ...[
+          if (_isEditing) ...[
             const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: device.accountTied
-                    ? Colors.red.withValues(alpha: 0.1)
-                    : kGold.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: device.accountTied
-                      ? Colors.red.withValues(alpha: 0.3)
-                      : kGold.withValues(alpha: 0.2),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    device.accountTied
-                        ? Icons.lock_rounded
-                        : Icons.timer_outlined,
-                    size: 14,
-                    color: device.accountTied ? Colors.redAccent : kGold,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      device.accountTied
-                          ? 'This account is tied to this device and cannot be changed.'
-                          : 'Edit available in ${_formatDuration(device.cooldownRemaining)}',
-                      style: TextStyle(
-                        color: device.accountTied ? Colors.redAccent : kGold,
-                        fontSize: 11,
-                        height: 1.3,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            Text(
+              'Enter a new API key or password to update your saved credentials.',
+              style: TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
             ),
           ],
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed:
-                  device.canEditCredentials && !_saving ? hapt(_save) : null,
+              onPressed: _saving ? null : hapt(_save),
               style: ElevatedButton.styleFrom(
-                backgroundColor:
-                    device.canEditCredentials ? kGold : kDarkBorder,
+                backgroundColor: kGold,
                 foregroundColor: Colors.black,
                 padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(
@@ -522,11 +533,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ],
                     )
                   : Text(
-                      device.accountTied
-                          ? 'Account Locked'
-                          : _isEditing
-                              ? 'Save Changes'
-                              : 'Save Credentials',
+                      _isEditing ? 'Save Changes' : 'Save Credentials',
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
             ),
@@ -634,7 +641,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             value: value,
             onChanged: onChanged,
             activeTrackColor: kGold.withValues(alpha: 0.35),
-            activeColor: kGold,
+            activeThumbColor: kGold,
           ),
         ],
       ),
