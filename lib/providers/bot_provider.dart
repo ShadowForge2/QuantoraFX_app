@@ -50,6 +50,7 @@ class BotProvider extends ChangeNotifier {
   bool _connecting = false;
   bool _serverUnreachable = false;
   String? _connectionError;
+  String? _accountNotice;
   String? _startProgress;
   Timer? _connectionStatusTimer;
 
@@ -148,6 +149,7 @@ class BotProvider extends ChangeNotifier {
   bool get emailPermissionPending => _emailPermissionPending;
   bool get connecting => _connecting;
   String? get connectionError => _connectionError;
+  String? get accountNotice => _accountNotice;
   String? get restoreError => _restoreError;
   String? get startProgress => _startProgress;
 
@@ -1173,13 +1175,26 @@ class BotProvider extends ChangeNotifier {
   Future<String?> addAccount(
       String apiKey, String identifier, String password, bool demo) async {
     _connectionError = null;
+    _accountNotice = null;
     _connecting = true;
     notifyListeners();
-    final ident = identifier.trim().toLowerCase();
+    var ident = identifier.trim().toLowerCase();
     addLog('Saving account: $ident');
-    if (!_backendReady) {
-      await _resolveUrl();
+    final reachable = await _resolveUrl(force: true);
+    if (!reachable) {
+      _connecting = false;
+      final message = _failureMessage(_accountSaveErrorMessage);
+      _connectionError = message;
+      addLog(message, level: 'ERROR');
+      notifyListeners();
+      return message;
     }
+    try {
+      final status = await _get('/api/device/status');
+      if (status['needs_registration'] == true) {
+        addLog('No saved account found. Registering...');
+      }
+    } catch (_) {}
 
     Future<bool> confirmSaved() async {
       try {
@@ -1233,7 +1248,7 @@ class BotProvider extends ChangeNotifier {
           await _resolveUrl();
           addLog('Retrying account save...');
         } else {
-          addLog('Connecting...');
+          addLog('Validating Capital.com credentials...');
         }
         final res = await _postLong('/api/device/accounts', {
           'api_key': apiKey,
@@ -1242,6 +1257,16 @@ class BotProvider extends ChangeNotifier {
           'demo': demo,
         });
         if (res['success'] == true) {
+          _accountNotice = res['notice']?.toString();
+          final canonical =
+              res['canonical_identifier']?.toString().trim().toLowerCase();
+          if (canonical != null && canonical.isNotEmpty && canonical != ident) {
+            await _device.saveTradingEmail(canonical);
+            ident = canonical;
+          }
+          if (_accountNotice != null) {
+            addLog(_accountNotice!, level: 'INFO');
+          }
           await afterSave(
             alreadySaved: res['already_saved'] == true,
             autoStarted: res['auto_started'] == true,

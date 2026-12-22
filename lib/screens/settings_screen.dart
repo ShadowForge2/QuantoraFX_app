@@ -249,14 +249,15 @@ class _SettingsScreenState extends State<SettingsScreen>
       });
     }
     if (error == null && mounted) {
+      final device = context.read<DeviceProvider>();
       _savedApiKey = apiKey;
-      _savedIdentifier = identifier;
+      _savedIdentifier = (device.tradingEmail ?? identifier).trim().toLowerCase();
       _hasSavedCredentials = true;
       _isEditing = false;
       _apiKeyCtrl.clear();
       _identifierCtrl.clear();
       _passwordCtrl.clear();
-      _snack('Account saved');
+      _snack(bp.accountNotice ?? 'Account saved');
       setState(() {});
     } else if (mounted) {
       _snack(error ??
