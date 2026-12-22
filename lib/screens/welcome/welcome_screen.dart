@@ -155,6 +155,14 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     } catch (_) {}
 
     if (!context.mounted) return;
+    final restoreError = bot.restoreError;
+    if (restoreError == BotProvider.restoreInvalidCredentialsMessage) {
+      setState(() {
+        _checking = false;
+        _emailError = restoreError;
+      });
+      return;
+    }
     setState(() => _checking = false);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const HomeScreen()),
