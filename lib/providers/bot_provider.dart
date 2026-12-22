@@ -90,6 +90,8 @@ class BotProvider extends ChangeNotifier {
       'Positions could not be closed. Please try again.';
   static const invalidCredentialsMessage =
       'Invalid credentials. Update your API key and password.';
+  static const restoreInvalidCredentialsMessage =
+      'Account restore failed: invalid credentials. Consider changing your API key.';
 
   static List<String> _baseUrls = [
     'https://quantorafx-scalping-machine.onrender.com',
@@ -152,18 +154,18 @@ class BotProvider extends ChangeNotifier {
   String _failureMessage(String fallback) =>
       _serverUnreachable ? _serverUnreachableMessage : fallback;
 
-  String _friendlyError(Object error, String fallback) {
+  String _friendlyError(Object error, String fallback, {String? authFallback}) {
     if (_serverUnreachable) return _serverUnreachableMessage;
     final text = error.toString().toLowerCase();
     if (text.contains('invalid credential') ||
         text.contains('authentication failed') ||
         text.contains('auth failed') ||
-        text.contains('auth_locked') ||
+        text.contains('auth_dropped') ||
         text.contains('unauthorized') ||
         text.contains('api key') ||
         text.contains('password') ||
         text.contains('401')) {
-      return invalidCredentialsMessage;
+      return authFallback ?? invalidCredentialsMessage;
     }
     if (text.contains('bot connection')) return _botConnectionErrorMessage;
     return fallback;
@@ -1420,10 +1422,15 @@ class BotProvider extends ChangeNotifier {
       addLog(_restoreError!, level: 'WARNING');
     } catch (e) {
       final message = _friendlyError(
-          e, 'Account restore failed. Please try again.');
+          e, 'Account restore failed. Please try again.',
+          authFallback: restoreInvalidCredentialsMessage);
       _restoreError = message;
       debugPrint('restoreAccountByEmail failed: $message');
       addLog(message, level: 'ERROR');
+      if (message == restoreInvalidCredentialsMessage ||
+          message == _serverUnreachableMessage) {
+        return false;
+      }
       try {
         final accounts = await getAccounts(force: true);
         final existing =

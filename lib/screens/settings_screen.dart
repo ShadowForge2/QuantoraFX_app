@@ -150,11 +150,11 @@ class _SettingsScreenState extends State<SettingsScreen>
         final msg = bp.restoreError;
         _snack((msg == null || msg.isEmpty) ? 'Account restored.' : msg);
       } else {
-        _snack(bp.restoreError ?? BotProvider.invalidCredentialsMessage);
+        _snack(bp.restoreError ?? BotProvider.restoreInvalidCredentialsMessage);
       }
     } catch (_) {
       if (mounted) {
-        _snack(context.read<BotProvider>().restoreError ?? BotProvider.invalidCredentialsMessage);
+        _snack(context.read<BotProvider>().restoreError ?? BotProvider.restoreInvalidCredentialsMessage);
       }
     } finally {
       if (mounted) {
@@ -405,6 +405,23 @@ class _SettingsScreenState extends State<SettingsScreen>
             ],
           ),
         ] else ...[
+          if (bp.restoreError != null && bp.restoreError!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.red.withValues(alpha: 0.3)),
+              ),
+              child: Text(
+                bp.restoreError!,
+                style: const TextStyle(
+                    color: Colors.redAccent, fontSize: 12, height: 1.3),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (device.hasTradingEmail && _canRestoreEmail) ...[
             Container(
               width: double.infinity,
