@@ -133,7 +133,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
     if (!serverReachable) {
       setState(() {
         _checking = false;
-        _emailError = 'Server unreachable. Please try again.';
+        _emailError = 'Account could not be verified. Please try again.';
       });
       return;
     }

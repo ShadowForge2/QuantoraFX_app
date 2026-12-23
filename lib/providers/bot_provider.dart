@@ -79,8 +79,6 @@ class BotProvider extends ChangeNotifier {
   static const _configKey = 'saved_bot_config';
   static const _cachePrefix = 'bp_cache_';
 
-  static const _serverUnreachableMessage =
-      'Server unreachable. Please try again.';
   static const _botConnectionErrorMessage =
       'Bot connection issue. Check your credentials and try again.';
   static const _accountSaveErrorMessage =
@@ -153,11 +151,9 @@ class BotProvider extends ChangeNotifier {
   String? get restoreError => _restoreError;
   String? get startProgress => _startProgress;
 
-  String _failureMessage(String fallback) =>
-      _serverUnreachable ? _serverUnreachableMessage : fallback;
+  String _failureMessage(String fallback) => fallback;
 
   String _friendlyError(Object error, String fallback, {String? authFallback}) {
-    if (_serverUnreachable) return _serverUnreachableMessage;
     final text = error.toString().toLowerCase();
     if (text.contains('invalid credential') ||
         text.contains('authentication failed') ||
@@ -168,6 +164,10 @@ class BotProvider extends ChangeNotifier {
         text.contains('password') ||
         text.contains('401')) {
       return authFallback ?? invalidCredentialsMessage;
+    }
+    if (text.contains('could not verify capital.com credentials') ||
+        text.contains('credential validation timed out')) {
+      return 'Could not verify Capital.com credentials. Please try again.';
     }
     if (text.contains('bot connection')) return _botConnectionErrorMessage;
     return fallback;
@@ -284,24 +284,18 @@ class BotProvider extends ChangeNotifier {
     _backendReady = true;
     _serverUnreachable = false;
     _serverUnreachableLogged = false;
-    _logs.removeWhere((entry) => entry.message == _serverUnreachableMessage);
-    if (_connectionError == _serverUnreachableMessage) {
-      _connectionError = null;
-    }
+    _logs.removeWhere((entry) => entry.message == 'Connection problem. Please try again.');
     if (notify && wasUnreachable) notifyListeners();
   }
 
   void _markAllUrlsUnreachable() {
-    final changed = _backendReady ||
-        _connectionError != _serverUnreachableMessage ||
-        !_serverUnreachableLogged;
+    final changed = _backendReady || !_serverUnreachableLogged;
     _activeUrl = null;
     _backendReady = false;
     _serverUnreachable = true;
-    _connectionError = _serverUnreachableMessage;
     if (!_serverUnreachableLogged) {
       _serverUnreachableLogged = true;
-      addLog(_serverUnreachableMessage, level: 'ERROR');
+      addLog('Connection problem. Please try again.', level: 'ERROR');
     } else if (changed) {
       notifyListeners();
     }
@@ -362,7 +356,7 @@ class BotProvider extends ChangeNotifier {
       }
     }
     await _resolveUrl(force: true);
-    throw lastError ?? Exception(_serverUnreachableMessage);
+    throw lastError ?? Exception('Connection failed. Please try again.');
   }
 
   Future<Map<String, dynamic>> _get(String path) async {
@@ -1436,8 +1430,7 @@ class BotProvider extends ChangeNotifier {
       _restoreError = message;
       debugPrint('restoreAccountByEmail failed: $message');
       addLog(message, level: 'ERROR');
-      if (message == restoreInvalidCredentialsMessage ||
-          message == _serverUnreachableMessage) {
+      if (message == restoreInvalidCredentialsMessage) {
         return false;
       }
       try {
