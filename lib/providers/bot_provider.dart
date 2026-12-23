@@ -311,7 +311,7 @@ class BotProvider extends ChangeNotifier {
 
   static const _timeout = Duration(seconds: 20);
   static const _probeTimeout = Duration(seconds: 30);
-  static const _longTimeout = Duration(seconds: 60);
+  static const _longTimeout = Duration(seconds: 40);
 
   Map<String, dynamic> _decodeMap(String body) {
     try {
@@ -1254,11 +1254,10 @@ class BotProvider extends ChangeNotifier {
       } catch (e) {
         if (_serverUnreachable) {
           _connecting = false;
-          final message = _failureMessage(_accountSaveErrorMessage);
-          _connectionError = message;
-          addLog(message, level: 'ERROR');
+          _connectionError = _accountSaveErrorMessage;
+          addLog(_accountSaveErrorMessage, level: 'ERROR');
           notifyListeners();
-          return message;
+          return _accountSaveErrorMessage;
         }
         final credentialError = _friendlyError(e, _accountSaveErrorMessage);
         if (credentialError == invalidCredentialsMessage) {
@@ -1289,7 +1288,7 @@ class BotProvider extends ChangeNotifier {
             await Future.delayed(const Duration(seconds: 2));
           }
         }
-        if (attempt < 2 && transient && !_serverUnreachable) {
+        if (attempt < 1 && transient && !_serverUnreachable) {
           await Future.delayed(const Duration(seconds: 2));
           continue;
         }
@@ -1297,11 +1296,10 @@ class BotProvider extends ChangeNotifier {
     }
 
     _connecting = false;
-    final message = _failureMessage(_accountSaveErrorMessage);
-    addLog(message, level: 'ERROR');
-    _connectionError = message;
+    addLog(_accountSaveErrorMessage, level: 'ERROR');
+    _connectionError = _accountSaveErrorMessage;
     notifyListeners();
-    return message;
+    return _accountSaveErrorMessage;
   }
 
   Future<void> resolveEmailPermissionPending() async {
