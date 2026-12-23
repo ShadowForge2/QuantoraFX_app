@@ -166,7 +166,23 @@ class BotProvider extends ChangeNotifier {
       return authFallback ?? invalidCredentialsMessage;
     }
     if (text.contains('could not verify capital.com credentials') ||
-        text.contains('credential validation timed out')) {
+        text.contains('credential validation timed out') ||
+        text.contains('capital.com did not respond in time') ||
+        text.contains('capital.com could not validate') ||
+        text.contains('credentials verified, but account could not be saved')) {
+      final raw = error.toString();
+      final m = RegExp(r'(\{.*\})').firstMatch(raw);
+      if (m != null) {
+        try {
+          final decoded = jsonDecode(m.group(1)!);
+          if (decoded is Map && decoded['error'] != null) {
+            return decoded['error'].toString();
+          }
+        } catch (_) {}
+      }
+      if (text.contains('credentials verified, but account could not be saved')) {
+        return 'Credentials verified, but account could not be saved right now. Please try again.';
+      }
       return 'Could not verify Capital.com credentials. Please try again.';
     }
     if (text.contains('bot connection')) return _botConnectionErrorMessage;
@@ -1249,24 +1265,30 @@ class BotProvider extends ChangeNotifier {
           notifyListeners();
           return _accountSaveErrorMessage;
         }
+        final msg = e.toString();
+        final lower = msg.toLowerCase();
         final credentialError = _friendlyError(e, _accountSaveErrorMessage);
-        if (credentialError == invalidCredentialsMessage) {
+        if (credentialError == invalidCredentialsMessage ||
+            lower.contains('could not verify capital.com credentials') ||
+            lower.contains('capital.com did not respond in time') ||
+            lower.contains('capital.com could not validate') ||
+            lower.contains('api key is disabled')) {
           _connecting = false;
           _connectionError = credentialError;
           addLog(credentialError, level: 'ERROR');
           notifyListeners();
           return credentialError;
         }
-        final msg = e.toString().toLowerCase();
         final transient = e is TimeoutException ||
-            msg.contains('timed out') ||
-            msg.contains('clientexception') ||
-            msg.contains('socketexception') ||
-            msg.contains('failed host lookup') ||
-            msg.contains('failed to fetch') ||
-            msg.contains('networkerror') ||
-            msg.contains('xmlhttprequest') ||
-            msg.contains('connection');
+            lower.contains('timed out') ||
+            lower.contains('clientexception') ||
+            lower.contains('socketexception') ||
+            lower.contains('failed host lookup') ||
+            lower.contains('failed to fetch') ||
+            lower.contains('networkerror') ||
+            lower.contains('xmlhttprequest') ||
+            lower.contains('connection error') ||
+            lower.contains('connection failed');
         // Save may have completed server-side but response was lost.
         final confirmAttempts = transient && !_serverUnreachable ? 2 : 1;
         for (int i = 0; i < confirmAttempts; i++) {
