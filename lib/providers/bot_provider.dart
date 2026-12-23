@@ -293,12 +293,8 @@ class BotProvider extends ChangeNotifier {
     _activeUrl = null;
     _backendReady = false;
     _serverUnreachable = true;
-    if (!_serverUnreachableLogged) {
-      _serverUnreachableLogged = true;
-      addLog('Connection problem. Please try again.', level: 'ERROR');
-    } else if (changed) {
-      notifyListeners();
-    }
+    _serverUnreachableLogged = true;
+    if (changed) notifyListeners();
   }
 
   Map<String, String> get _getHeaders => _device.headers;
