@@ -226,15 +226,17 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<bool> _probeUrl(String url) async {
-    try {
-      final r = await _client
-          .get(Uri.parse('$url/health'))
-          .timeout(_probeTimeout);
-      return r.statusCode == 200;
-    } catch (e) {
-      debugPrint('_probeUrl failed: $url -> $e');
-      return false;
+    for (final path in const ['/', '/api/config', '/health']) {
+      try {
+        final r = await _client
+            .get(Uri.parse('$url$path'))
+            .timeout(_probeTimeout);
+        if (r.statusCode == 200) return true;
+      } catch (e) {
+        debugPrint('_probeUrl failed: $url$path -> $e');
+      }
     }
+    return false;
   }
 
   List<String> _candidateUrls() {
