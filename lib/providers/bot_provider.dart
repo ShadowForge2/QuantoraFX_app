@@ -165,25 +165,25 @@ class BotProvider extends ChangeNotifier {
         text.contains('401')) {
       return authFallback ?? invalidCredentialsMessage;
     }
+    final raw = error.toString();
+    final m = RegExp(r'(\{.*\})').firstMatch(raw);
+    if (m != null) {
+      try {
+        final decoded = jsonDecode(m.group(1)!);
+        if (decoded is Map && decoded['error'] != null) {
+          final msg = decoded['error'].toString().trim();
+          if (msg.isNotEmpty) return msg;
+        }
+      } catch (_) {}
+    }
     if (text.contains('could not verify capital.com credentials') ||
         text.contains('credential validation timed out') ||
         text.contains('capital.com did not respond in time') ||
-        text.contains('capital.com could not validate') ||
-        text.contains('credentials verified, but account could not be saved')) {
-      final raw = error.toString();
-      final m = RegExp(r'(\{.*\})').firstMatch(raw);
-      if (m != null) {
-        try {
-          final decoded = jsonDecode(m.group(1)!);
-          if (decoded is Map && decoded['error'] != null) {
-            return decoded['error'].toString();
-          }
-        } catch (_) {}
-      }
-      if (text.contains('credentials verified, but account could not be saved')) {
-        return 'Credentials verified, but account could not be saved right now. Please try again.';
-      }
+        text.contains('capital.com could not validate')) {
       return 'Could not verify Capital.com credentials. Please try again.';
+    }
+    if (text.contains('credentials verified, but account could not be saved')) {
+      return 'Credentials verified, but account could not be saved right now. Please try again.';
     }
     if (text.contains('bot connection')) return _botConnectionErrorMessage;
     return fallback;
