@@ -1267,6 +1267,17 @@ class BotProvider extends ChangeNotifier {
         }
         final msg = e.toString();
         final lower = msg.toLowerCase();
+        if (lower.contains('credentials verified, but account could not be saved')) {
+          for (int i = 0; i < 2; i++) {
+            if (await confirmSaved()) {
+              await afterSave(alreadySaved: true, confirmed: true);
+              return null;
+            }
+            if (i + 1 < 2) {
+              await Future.delayed(const Duration(seconds: 2));
+            }
+          }
+        }
         final credentialError = _friendlyError(e, _accountSaveErrorMessage);
         if (credentialError == invalidCredentialsMessage ||
             lower.contains('could not verify capital.com credentials') ||
@@ -1289,8 +1300,8 @@ class BotProvider extends ChangeNotifier {
             lower.contains('xmlhttprequest') ||
             lower.contains('connection error') ||
             lower.contains('connection failed');
-        // Save may have completed server-side but response was lost.
-        final confirmAttempts = transient && !_serverUnreachable ? 2 : 1;
+        // Save may have completed server-side even when the response failed.
+        final confirmAttempts = !_serverUnreachable ? 2 : 1;
         for (int i = 0; i < confirmAttempts; i++) {
           if (await confirmSaved()) {
             await afterSave(alreadySaved: true, confirmed: true);
