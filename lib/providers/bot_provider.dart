@@ -1672,8 +1672,7 @@ class BotProvider extends ChangeNotifier {
   List<dynamic> _lastNotificationsRaw = [];
   int _cachedUnreadCount = 0;
 
-  String _cacheKey(String suffix) =>
-      '${_cachePrefix}${_device.deviceId ?? 'default'}_$suffix';
+  String _cacheKey(String suffix) => '${_cachePrefix}$suffix';
 
   Future<void> _clearDeviceCache() async {
     try {
