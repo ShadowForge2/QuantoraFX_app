@@ -46,6 +46,7 @@ class BotProvider extends ChangeNotifier {
   bool _highlightCredentials = false;
   bool _subscriptionBlocked = false;
   bool _navigateToSubscription = false;
+  bool? _accountDemo;
 
   bool _connecting = false;
   bool _serverUnreachable = false;
@@ -606,6 +607,7 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAllNow() async {
+    await getAccounts();
     await _fetchState();
     _loading = false;
     _dataLoaded = true;
@@ -908,7 +910,8 @@ class BotProvider extends ChangeNotifier {
 
     // Only enforce when subscription is explicitly known as LIVE + not tradeable.
     // Never block demo or unknown state (prevents false "trial expired" on demo).
-    final knownLiveBlocked = subscriptionKnown &&
+    final knownLiveBlocked = _accountDemo == false &&
+        subscriptionKnown &&
         (_subscription['demo'] == false) &&
         (_subscription['can_trade'] == false);
     if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
@@ -1001,6 +1004,7 @@ class BotProvider extends ChangeNotifier {
   }
 
   void requestSubscription() {
+    if (_accountDemo == true) return;
     _navigateToSubscription = true;
     notifyListeners();
   }
@@ -1150,6 +1154,7 @@ class BotProvider extends ChangeNotifier {
       final accounts = await future;
       _accountsCache = accounts;
       _accountsCacheValid = true;
+      _accountDemo = accounts.isEmpty ? null : accounts.first['demo'] == true;
       return List<Map<String, dynamic>>.from(accounts);
     } finally {
       _accountsInFlight = null;
@@ -1164,6 +1169,7 @@ class BotProvider extends ChangeNotifier {
   void _invalidateAccountsCache() {
     _accountsCache = null;
     _accountsCacheValid = false;
+    _accountDemo = null;
   }
 
   void _markAccountReady(String ident) {
@@ -1209,6 +1215,9 @@ class BotProvider extends ChangeNotifier {
         level: 'TRADE',
       );
       _markAccountReady(ident);
+      try {
+        await getAccounts(force: true);
+      } catch (_) {}
       if (autoStarted) {
         addLog('Bot auto-started after restore.', level: 'INFO');
       } else if (alreadyRunning) {
@@ -1377,6 +1386,7 @@ class BotProvider extends ChangeNotifier {
       _subscription = {};
       _subscriptionBlocked = false;
       _navigateToSubscription = false;
+      _accountDemo = null;
       _connectionError = null;
       _connecting = false;
       _dataLoaded = false;
@@ -1514,6 +1524,7 @@ class BotProvider extends ChangeNotifier {
     _subscription = {};
     _subscriptionBlocked = false;
     _navigateToSubscription = false;
+    _accountDemo = null;
     _connectionError = null;
     _connecting = false;
     _dataLoaded = false;
