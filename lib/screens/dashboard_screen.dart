@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/bot_provider.dart';
 import '../models/bot_state.dart';
+import '../models/performance.dart';
 import '../widgets/status_indicator.dart';
 import '../widgets/equity_chart.dart';
 import '../widgets/skeletons/dashboard_skeleton.dart';
@@ -24,6 +25,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _dismissedWithdrawNotice = false;
   bool _dismissedSubscriptionNotice = false;
   bool _dismissedDemoNotice = false;
+  bool _analyticsExpanded = false;
 
   @override
   void initState() {
@@ -85,6 +87,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 delay: const Duration(milliseconds: 100),
                 child: _buildPriceRow(s),
               ),
+              if (s.openTrades.isNotEmpty) ...[
+                const SizedBox(height: 20),
+                FadeInScale(
+                  delay: const Duration(milliseconds: 150),
+                  child: _buildOpenTradesCard(s),
+                ),
+              ],
               const SizedBox(height: 20),
               const FadeInScale(
                 delay: Duration(milliseconds: 200),
@@ -347,24 +356,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       letterSpacing: -1.0,
                     ),
                   ),
-                  const SizedBox(height: 2),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: (s.dailyPnl >= 0 ? kSuccess : kDanger)
-                          .withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '${s.dailyPnl >= 0 ? '+' : ''}\$${s.dailyPnl.toStringAsFixed(2)} today',
-                      style: TextStyle(
-                        color: s.dailyPnl >= 0 ? kSuccess : kDanger,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 11,
+                  if (s.openTrades.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: (s.openPnl >= 0 ? kSuccess : kDanger)
+                            .withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${s.openPnl >= 0 ? '+' : ''}\$${s.openPnl.toStringAsFixed(2)} live',
+                        style: TextStyle(
+                          color: s.openPnl >= 0 ? kSuccess : kDanger,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -396,6 +407,127 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOpenTradesCard(BotState s) {
+    final pnlColor = s.openPnl >= 0 ? kSuccess : kDanger;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: kDarkCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kGold.withValues(alpha: 0.18)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Text('OPEN POSITIONS',
+                  style: TextStyle(
+                      color: kTextSecondary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8)),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: kGold.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text('${s.openTrades.length} LIVE',
+                    style: const TextStyle(
+                        color: kGold,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800)),
+              ),
+              const Spacer(),
+              Text(
+                '${s.openPnl >= 0 ? '+' : ''}\$${s.openPnl.toStringAsFixed(2)}',
+                style: TextStyle(
+                    color: pnlColor, fontSize: 15, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final p in s.openTrades) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: Colors.white.withValues(alpha: 0.05)),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: (p.direction == 'BUY' ? kSuccess : kDanger)
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(p.direction,
+                            style: TextStyle(
+                                color:
+                                    p.direction == 'BUY' ? kSuccess : kDanger,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                      if (p.symbol.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Text(p.symbol,
+                            style: const TextStyle(
+                                color: kTextPrimary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700)),
+                      ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Ticket ${p.ticket}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: kTextSecondary.withValues(alpha: 0.8),
+                              fontSize: 10),
+                        ),
+                      ),
+                      Text(
+                        '${p.profit >= 0 ? '+' : ''}\$${p.profit.toStringAsFixed(2)}',
+                        style: TextStyle(
+                            color: p.profit >= 0 ? kSuccess : kDanger,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w900),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      _miniStat(
+                          'Entry',
+                          '\$${p.entryPrice.toStringAsFixed(p.priceDecimals)}',
+                          kTextPrimary),
+                      _miniStat(
+                          'Current',
+                          '\$${p.currentPrice.toStringAsFixed(p.priceDecimals)}',
+                          kTextPrimary),
+                      _miniStat('Lot', p.volume.toStringAsFixed(2), kGold),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -656,14 +788,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildAnalyticsSummary(BotProvider bp) {
-    final p = bp.performance;
+    final expanded = _analyticsExpanded;
+    final p = expanded ? bp.performance : (bp.dayPerformance ?? bp.performance);
     final net = p?.netPnl ?? 0.0;
     final netColor = net >= 0 ? kSuccess : kDanger;
     final netSign = net >= 0 ? '+' : '';
-    final curve = bp.yearlyCurve.isNotEmpty ? bp.yearlyCurve : bp.equityCurve;
+    final curve = expanded
+        ? (bp.yearlyCurve.isNotEmpty ? bp.yearlyCurve : bp.equityCurve)
+        : <EquityPoint>[];
     return GestureDetector(
-      onTap: hapt(() => Navigator.push(
-          context, MaterialPageRoute(builder: (_) => const AnalyticsScreen()))),
+      onTap:
+          hapt(() => setState(() => _analyticsExpanded = !_analyticsExpanded)),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -686,8 +821,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Net P&L',
-                          style: TextStyle(
+                      Text(
+                          expanded ? 'Lifetime Net P&L' : 'Today Net P&L (24h)',
+                          style: const TextStyle(
                               color: kTextSecondary,
                               fontSize: 11,
                               fontWeight: FontWeight.w500)),
@@ -705,22 +841,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ],
                   ),
                 ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                      color: kGold.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: kGold.withValues(alpha: 0.18))),
-                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('Details',
-                        style: TextStyle(
-                            color: kGold,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700)),
-                    SizedBox(width: 4),
-                    Icon(Icons.arrow_forward_rounded, color: kGold, size: 13),
-                  ]),
+                GestureDetector(
+                  onTap: hapt(() => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const AnalyticsScreen()))),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                        color: kGold.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                        border:
+                            Border.all(color: kGold.withValues(alpha: 0.18))),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text(expanded ? 'Collapse' : 'Details',
+                          style: const TextStyle(
+                              color: kGold,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 4),
+                      Icon(
+                          expanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.arrow_forward_rounded,
+                          color: kGold,
+                          size: 13),
+                    ]),
+                  ),
                 ),
               ],
             ),
@@ -739,7 +887,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     'Trades', p != null ? '${p.totalTrades}' : '--', kInfo),
               ],
             ),
-            if (curve.length >= 2) ...[
+            if (expanded && curve.length >= 2) ...[
               const SizedBox(height: 14),
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
@@ -747,9 +895,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     height: 120,
                     child: IgnorePointer(child: EquityChart(data: curve))),
               ),
-            ] else ...[
+            ] else if (!expanded) ...[
               const SizedBox(height: 10),
-              Text('Tap to view full analytics and equity curve',
+              Text('Tap to expand lifetime analytics',
                   style: TextStyle(color: kTextMuted, fontSize: 11)),
             ],
           ],

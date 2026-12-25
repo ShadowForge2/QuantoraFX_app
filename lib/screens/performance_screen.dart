@@ -17,6 +17,39 @@ class PerformanceScreen extends StatefulWidget {
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
   bool _isYearlyView = true;
+  String _period = 'all';
+
+  static const _periods = [
+    ('24h', '24H'),
+    ('7d', '7D'),
+    ('30d', '1 MONTH'),
+    ('all', 'ALL'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<BotProvider>().fetchPeriodPerformance(_period);
+    });
+  }
+
+  void _selectPeriod(String period) {
+    setState(() => _period = period);
+    context.read<BotProvider>().fetchPeriodPerformance(period);
+  }
+
+  List<EquityPoint> _filteredCurve(List<EquityPoint> points) {
+    if (_period == 'all' || points.isEmpty) return points;
+    final now = DateTime.now();
+    final from = _period == '24h'
+        ? now.subtract(const Duration(hours: 24))
+        : _period == '7d'
+            ? now.subtract(const Duration(days: 7))
+            : now.subtract(const Duration(days: 30));
+    final filtered = points.where((e) => !e.time.isBefore(from)).toList();
+    return filtered.isEmpty ? [points.last] : filtered;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,26 +63,32 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
                 const SizedBox(
                   width: 28,
                   height: 28,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: kGold),
+                  child:
+                      CircularProgressIndicator(strokeWidth: 2, color: kGold),
                 ),
                 const SizedBox(height: 12),
-                const Text('Loading performance data...', style: TextStyle(color: Colors.white54, fontSize: 13)),
+                const Text('Loading performance data...',
+                    style: TextStyle(color: Colors.white54, fontSize: 13)),
               ],
             ),
           );
         }
 
-        final perf = bp.performance;
+        final perf = bp.periodPerformance(_period) ?? bp.performance;
+        final curve = _filteredCurve(bp.equityCurve);
         if (perf == null) {
           return Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.bar_chart_rounded, size: 48, color: Colors.grey[700]),
+                Icon(Icons.bar_chart_rounded,
+                    size: 48, color: Colors.grey[700]),
                 const SizedBox(height: 12),
-                Text('No performance data yet', style: TextStyle(color: kTextSecondary, fontSize: 14)),
+                Text('No performance data yet',
+                    style: TextStyle(color: kTextSecondary, fontSize: 14)),
                 const SizedBox(height: 4),
-                Text('Data will appear once the bot starts trading', style: TextStyle(color: kTextSecondary, fontSize: 12)),
+                Text('Data will appear once the bot starts trading',
+                    style: TextStyle(color: kTextSecondary, fontSize: 12)),
               ],
             ),
           );
@@ -60,64 +99,90 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-            FadeInScale(
-              child: _buildSummaryGrid(perf),
-            ),
-            const SizedBox(height: 20),
-            if (perf.deposits > 0 || perf.withdrawals > 0) ...[
+              _buildPeriodFilter(),
+              const SizedBox(height: 14),
               FadeInScale(
-                delay: const Duration(milliseconds: 80),
-                child: _buildFundingRow(perf),
+                child: _buildSummaryGrid(perf),
               ),
               const SizedBox(height: 20),
-            ],
-            if (bp.equityCurve.isNotEmpty) ...[
-              FadeInScale(
-                delay: const Duration(milliseconds: 100),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const _SectionTitle('Equity Curve'),
-                    Text(
-                      _isYearlyView ? 'YEARLY (MONTHS)' : 'DAILY GROWTH',
-                      style: TextStyle(color: kGold.withValues(alpha: 0.6), fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1.0),
-                    ),
-                  ],
+              if (perf.deposits > 0 || perf.withdrawals > 0) ...[
+                FadeInScale(
+                  delay: const Duration(milliseconds: 80),
+                  child: _buildFundingRow(perf),
                 ),
+                const SizedBox(height: 20),
+              ],
+              if (curve.isNotEmpty) ...[
+                FadeInScale(
+                  delay: const Duration(milliseconds: 100),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const _SectionTitle('Equity Curve'),
+                      Text(
+                        _isYearlyView ? 'YEARLY (MONTHS)' : 'DAILY GROWTH',
+                        style: TextStyle(
+                            color: kGold.withValues(alpha: 0.6),
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            letterSpacing: 1.0),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                FadeInScale(
+                  delay: const Duration(milliseconds: 150),
+                  child: _buildCard(
+                    child: EquityChart(data: curve),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FadeInScale(
+                  delay: const Duration(milliseconds: 200),
+                  child: _buildToggle(),
+                ),
+                const SizedBox(height: 20),
+              ],
+              const FadeInScale(
+                delay: Duration(milliseconds: 250),
+                child: _SectionTitle('Monthly Breakdown'),
               ),
               const SizedBox(height: 10),
+              ...perf.monthly.map((m) => FadeInScale(
+                    delay: const Duration(milliseconds: 300),
+                    child: _breakdownRow(m.month, m.trades, m.pnl, m.winRate),
+                  )),
+              const SizedBox(height: 8),
               FadeInScale(
-                delay: const Duration(milliseconds: 150),
-                child: _buildCard(
-                  child: EquityChart(data: bp.equityCurve),
-                ),
+                delay: const Duration(milliseconds: 400),
+                child: _totalRow(perf),
               ),
-              const SizedBox(height: 12),
-              FadeInScale(
-                delay: const Duration(milliseconds: 200),
-                child: _buildToggle(),
-              ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 24),
             ],
-            const FadeInScale(
-              delay: Duration(milliseconds: 250),
-              child: _SectionTitle('Monthly Breakdown'),
-            ),
-            const SizedBox(height: 10),
-            ...perf.monthly.map((m) => FadeInScale(
-              delay: const Duration(milliseconds: 300),
-              child: _breakdownRow(m.month, m.trades, m.pnl, m.winRate),
-            )),
-            const SizedBox(height: 8),
-            FadeInScale(
-              delay: const Duration(milliseconds: 400),
-              child: _totalRow(perf),
-            ),
-            const SizedBox(height: 24),
-          ],
           ),
         );
       },
+    );
+  }
+
+  Widget _buildPeriodFilter() {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: kDarkCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.05)),
+      ),
+      child: Row(
+        children: [
+          for (final entry in _periods)
+            Expanded(
+              child: _toggleItem(
+                  entry.$2, _period == entry.$1, () => _selectPeriod(entry.$1)),
+            ),
+        ],
+      ),
     );
   }
 
@@ -132,10 +197,12 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       child: Row(
         children: [
           Expanded(
-            child: _toggleItem('Yearly Curve', _isYearlyView, () => setState(() => _isYearlyView = true)),
+            child: _toggleItem('Yearly Curve', _isYearlyView,
+                () => setState(() => _isYearlyView = true)),
           ),
           Expanded(
-            child: _toggleItem('Daily Curve', !_isYearlyView, () => setState(() => _isYearlyView = false)),
+            child: _toggleItem('Daily Curve', !_isYearlyView,
+                () => setState(() => _isYearlyView = false)),
           ),
         ],
       ),
@@ -179,13 +246,20 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
             width: 90,
             child: Text(
               label.toUpperCase(),
-              style: const TextStyle(color: kTextPrimary, fontWeight: FontWeight.w800, fontSize: 12, letterSpacing: 0.5),
+              style: const TextStyle(
+                  color: kTextPrimary,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  letterSpacing: 0.5),
             ),
           ),
           Expanded(
             child: Text(
               '$trades trades',
-              style: const TextStyle(color: kTextSecondary, fontSize: 12, fontWeight: FontWeight.w500),
+              style: const TextStyle(
+                  color: kTextSecondary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500),
             ),
           ),
           Column(
@@ -201,7 +275,10 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
               ),
               Text(
                 '${winRate.toStringAsFixed(1)}% WR',
-                style: TextStyle(color: kTextSecondary.withValues(alpha: 0.7), fontSize: 10, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                    color: kTextSecondary.withValues(alpha: 0.7),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600),
               ),
             ],
           ),
@@ -234,12 +311,36 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
           mainAxisSpacing: 10,
           childAspectRatio: 1.1,
           children: [
-            MetricCard(title: 'TRADES', value: '${p.totalTrades}', valueColor: kInfo, icon: Icons.swap_horiz_rounded),
-            MetricCard(title: 'WIN RATE', value: '${p.winRate}%', valueColor: kSuccess, icon: Icons.check_circle_rounded),
-            MetricCard(title: 'PF', value: '${p.profitFactor}', valueColor: kGold, icon: Icons.trending_up_rounded),
-            MetricCard(title: 'NET P&L', value: '\$${p.netPnl.toStringAsFixed(0)}', valueColor: kSuccess, icon: Icons.payments_rounded),
-            MetricCard(title: 'MAX DD', value: '\$${p.maxDrawdown.toStringAsFixed(0)}', valueColor: kDanger, icon: Icons.arrow_downward_rounded),
-            MetricCard(title: 'RETURN', value: '${(p.returnPct / 100).toStringAsFixed(0)}x', valueColor: kGold, icon: Icons.auto_graph_rounded),
+            MetricCard(
+                title: 'TRADES',
+                value: '${p.totalTrades}',
+                valueColor: kInfo,
+                icon: Icons.swap_horiz_rounded),
+            MetricCard(
+                title: 'WIN RATE',
+                value: '${p.winRate}%',
+                valueColor: kSuccess,
+                icon: Icons.check_circle_rounded),
+            MetricCard(
+                title: 'PF',
+                value: '${p.profitFactor}',
+                valueColor: kGold,
+                icon: Icons.trending_up_rounded),
+            MetricCard(
+                title: 'NET P&L',
+                value: '\$${p.netPnl.toStringAsFixed(0)}',
+                valueColor: kSuccess,
+                icon: Icons.payments_rounded),
+            MetricCard(
+                title: 'MAX DD',
+                value: '\$${p.maxDrawdown.toStringAsFixed(0)}',
+                valueColor: kDanger,
+                icon: Icons.arrow_downward_rounded),
+            MetricCard(
+                title: 'RETURN',
+                value: '${(p.returnPct / 100).toStringAsFixed(0)}x',
+                valueColor: kGold,
+                icon: Icons.auto_graph_rounded),
           ],
         );
       },
@@ -256,8 +357,17 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(label, style: TextStyle(color: kTextSecondary, fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
-                Text(value, style: TextStyle(color: color, fontSize: 13, fontWeight: FontWeight.w900)),
+                Text(label,
+                    style: TextStyle(
+                        color: kTextSecondary,
+                        fontSize: 9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5)),
+                Text(value,
+                    style: TextStyle(
+                        color: color,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900)),
               ],
             ),
           ],
@@ -274,9 +384,15 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       ),
       child: Row(
         children: [
-          chip('DEPOSITS', '+\$${p.deposits.toStringAsFixed(2)}', kSuccess, Icons.south_west_rounded),
-          chip('WITHDRAWALS', '-\$${p.withdrawals.toStringAsFixed(2)}', kDanger, Icons.north_east_rounded),
-          chip('NET FUNDING', '${p.netDeposits >= 0 ? '+' : ''}\$${p.netDeposits.toStringAsFixed(2)}', kGold, Icons.account_balance_wallet_rounded),
+          chip('DEPOSITS', '+\$${p.deposits.toStringAsFixed(2)}', kSuccess,
+              Icons.south_west_rounded),
+          chip('WITHDRAWALS', '-\$${p.withdrawals.toStringAsFixed(2)}', kDanger,
+              Icons.north_east_rounded),
+          chip(
+              'NET FUNDING',
+              '${p.netDeposits >= 0 ? '+' : ''}\$${p.netDeposits.toStringAsFixed(2)}',
+              kGold,
+              Icons.account_balance_wallet_rounded),
         ],
       ),
     );
@@ -284,7 +400,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
 
   Widget _totalRow(Performance p) {
     final totalPnl = p.monthly.fold(0.0, (sum, m) => sum + m.pnl);
-    
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       decoration: BoxDecoration(
@@ -296,12 +412,20 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         children: [
           const Text(
             'TOTAL PERFORMANCE',
-            style: TextStyle(color: kGold, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1.0),
+            style: TextStyle(
+                color: kGold,
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+                letterSpacing: 1.0),
           ),
           const Spacer(),
           Text(
             '${totalPnl >= 0 ? '+' : ''}\$${totalPnl.toStringAsFixed(2)}',
-            style: const TextStyle(color: kGold, fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: -0.5),
+            style: const TextStyle(
+                color: kGold,
+                fontWeight: FontWeight.w900,
+                fontSize: 18,
+                letterSpacing: -0.5),
           ),
         ],
       ),

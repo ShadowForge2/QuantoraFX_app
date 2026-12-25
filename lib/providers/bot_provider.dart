@@ -27,6 +27,8 @@ class BotProvider extends ChangeNotifier {
   BotState? _state;
   List<Trade> _recentTrades = [];
   Performance? _performance;
+  Performance? _dayPerformance;
+  final Map<String, Performance> _periodPerformance = {};
   BotConfig _config = BotConfig();
   List<EquityPoint> _equityCurve = [];
   List<EquityPoint> _yearlyCurve = [];
@@ -72,6 +74,8 @@ class BotProvider extends ChangeNotifier {
 
   Future<void>? _fetchAllInFlight;
   bool _initialDataLoadedThisSession = false;
+  bool _loadingOlderTrades = false;
+  bool _hasMoreTrades = true;
 
   List<Map<String, dynamic>>? _accountsCache;
   bool _accountsCacheValid = false;
@@ -98,9 +102,7 @@ class BotProvider extends ChangeNotifier {
     'https://gold-scalper-22xr.onrender.com',
   ];
 
-  BotProvider(this._device) {
-    _resolveUrl();
-  }
+  BotProvider(this._device);
 
   String get baseUrl => _activeUrl ?? _baseUrls.first;
   bool get backendReady => _backendReady;
@@ -112,6 +114,15 @@ class BotProvider extends ChangeNotifier {
   BotState? get state => _state;
   List<Trade> get recentTrades => _recentTrades;
   Performance? get performance => _performance;
+  Performance? get dayPerformance => _dayPerformance;
+  bool get loadingOlderTrades => _loadingOlderTrades;
+  bool get hasMoreTrades => _hasMoreTrades;
+  Performance? periodPerformance(String period) {
+    if (period == 'all') return _performance;
+    return _periodPerformance[period] ??
+        (period == '24h' ? _dayPerformance : null);
+  }
+
   BotConfig get config => _config;
   List<EquityPoint> get equityCurve => _equityCurve;
   List<EquityPoint> get yearlyCurve => _yearlyCurve;
@@ -201,7 +212,8 @@ class BotProvider extends ChangeNotifier {
         _backendReady &&
         _activeUrl != null &&
         recentSuccess != null &&
-        DateTime.now().difference(recentSuccess) < const Duration(seconds: 30)) {
+        DateTime.now().difference(recentSuccess) <
+            const Duration(seconds: 30)) {
       return Future.value(true);
     }
     final lastCheck = _lastHealthCheck;
@@ -245,9 +257,8 @@ class BotProvider extends ChangeNotifier {
   Future<bool> _probeUrl(String url) async {
     for (final path in const ['/', '/api/config', '/health']) {
       try {
-        final r = await _client
-            .get(Uri.parse('$url$path'))
-            .timeout(_probeTimeout);
+        final r =
+            await _client.get(Uri.parse('$url$path')).timeout(_probeTimeout);
         if (r.statusCode == 200) return true;
       } catch (e) {
         debugPrint('_probeUrl failed: $url$path -> $e');
@@ -301,7 +312,8 @@ class BotProvider extends ChangeNotifier {
     _backendReady = true;
     _serverUnreachable = false;
     _serverUnreachableLogged = false;
-    _logs.removeWhere((entry) => entry.message == 'Connection problem. Please try again.');
+    _logs.removeWhere(
+        (entry) => entry.message == 'Connection problem. Please try again.');
     if (notify && wasUnreachable) notifyListeners();
   }
 
@@ -457,21 +469,34 @@ class BotProvider extends ChangeNotifier {
     if (_initialized) return;
     _initialized = true;
 
-    final reachable = await _resolveUrl();
-    await _loadConfig();
     await _loadCache();
-
-    // Old user: email already known but account not linked on this device.
-    // Skip auto-restore if user explicitly disconnected.
-    final email = (_device.tradingEmail ?? '').trim();
-    if (reachable && email.isNotEmpty && !_device.accountDetached) {
-      await restoreAccountByEmail(email);
-    }
-
     if (_state != null) {
       _loading = false;
+      _dataLoaded = true;
       notifyListeners();
     }
+
+    final reachFuture = _resolveUrl();
+    final configFuture = _loadConfig();
+
+    // Only call the heavy /accounts/restore endpoint when this device has no
+    // linked account for the stored email. A normal relaunch just reads state.
+    final email = (_device.tradingEmail ?? '').trim().toLowerCase();
+    Future<void> prepFuture = Future.value();
+    if (email.isNotEmpty && !_device.accountDetached) {
+      prepFuture = () async {
+        final accounts = await getAccounts();
+        final linked = accounts.any((a) =>
+            (a['identifier'] ?? '').toString().trim().toLowerCase() == email);
+        if (linked) {
+          _markAccountReady(email);
+        } else {
+          await restoreAccountByEmail(email);
+        }
+      }();
+    }
+
+    await Future.wait([reachFuture, configFuture, prepFuture]);
 
     _fetchAll().whenComplete(() {
       _subscribeRealtimeNotifications();
@@ -607,27 +632,34 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAllNow() async {
-    await getAccounts();
+    final accountsFuture = getAccounts();
+    await _fetchState();
+    _syncOpenTradesToRecent();
+    _loading = false;
+    _dataLoaded = true;
+    _initialDataLoadedThisSession = true;
+    _cacheState();
+    notifyListeners();
+
     await Future.wait([
-      _fetchState(),
+      accountsFuture,
       _fetchSubscription(),
       _fetchPerformance(),
+      _fetchPerformance(period: '24h'),
       _fetchEquityCurvePeriod('all', (raw, points) {
         _lastEquityRaw = raw;
         _equityCurve = points;
       }),
       _fetchEmailPrefs(),
+      _fetchTrades(),
     ]);
-    _loading = false;
-    _dataLoaded = true;
-    _initialDataLoadedThisSession = true;
+    _syncOpenTradesToRecent();
     _cacheState();
     notifyListeners();
     _ackDeviceSync();
 
     await Future.wait([
       _fetchLogs(),
-      _fetchTrades(),
       _fetchNotifications(),
       _fetchConfig(),
       _fetchEquityCurvePeriod('yearly', (raw, points) {
@@ -709,6 +741,7 @@ class BotProvider extends ChangeNotifier {
       _lastStateRaw = stateData;
       _state = BotState.fromApiResponse(stateData);
       _botRunning = stateData['running'] == true;
+      _syncOpenTradesToRecent();
     } catch (e) {
       debugPrint('_fetchState failed: $e');
       _state ??= _defaultState();
@@ -736,15 +769,28 @@ class BotProvider extends ChangeNotifier {
   Future<void> _fetchLogs() async {
     try {
       final logData = await _get('/api/device/bot/logs');
-      final backendLogs =
-          (logData['logs'] as List).map((l) => LogEntry.fromJson(l)).toList();
+      final cutoff = DateTime.now().subtract(const Duration(hours: 24));
+      final backendLogs = (logData['logs'] as List)
+          .map((l) => LogEntry.fromJson(Map<String, dynamic>.from(l as Map)))
+          .where((entry) {
+        final parsed = parseUtcTime(entry.time);
+        return parsed == null || !parsed.isBefore(cutoff);
+      }).toList();
       if (backendLogs.isNotEmpty) {
-        final existingMsgs = _logs.map((e) => e.message).toSet();
+        final existing = _logs.map((e) => '${e.time}|${e.message}').toSet();
         for (final entry in backendLogs) {
-          if (!existingMsgs.contains(entry.message)) {
+          final key = '${entry.time}|${entry.message}';
+          if (!existing.contains(key)) {
             _logs.add(entry);
+            existing.add(key);
           }
         }
+        _logs.removeWhere((e) {
+          final parsed = parseUtcTime(e.time);
+          return parsed != null && parsed.isBefore(cutoff);
+        });
+        _logs.sort((a, b) => (parseUtcTime(a.time) ?? DateTime.now())
+            .compareTo(parseUtcTime(b.time) ?? DateTime.now()));
         if (_logs.length > 200) _logs.removeRange(0, _logs.length - 200);
       }
     } catch (e) {
@@ -782,32 +828,93 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _fetchPerformance() async {
+  Future<void> _fetchPerformance({String period = 'all'}) async {
     try {
-      final perfData = await _get('/api/device/bot/performance');
-      _lastPerfRaw = perfData;
-      _performance = Performance.fromJson(perfData);
+      final suffix = period == 'all' ? '' : '?period=$period';
+      final perfData = await _get('/api/device/bot/performance$suffix');
+      final parsed = Performance.fromJson(perfData);
+      if (period == 'all') {
+        _lastPerfRaw = perfData;
+        _performance = parsed;
+      } else {
+        _periodPerformance[period] = parsed;
+        if (period == '24h') _dayPerformance = parsed;
+      }
     } catch (e) {
-      debugPrint('_fetchPerformance failed: $e');
+      debugPrint('_fetchPerformance $period failed: $e');
     }
+  }
+
+  Future<Performance?> fetchPeriodPerformance(String period) async {
+    await _fetchPerformance(period: period);
+    notifyListeners();
+    return periodPerformance(period);
   }
 
   String _tradeKey(Map<String, dynamic> t) =>
       '${t['ticket']}|${t['exit_time'] ?? t['closed_at'] ?? ''}';
 
-  Future<void> _fetchTrades({bool incremental = true}) async {
+  void _syncOpenTradesToRecent() {
+    final s = _state;
+    final open = s?.openTrades ?? const <OpenPosition>[];
+    final score = (s?.biasStrength ?? 0) / 100.0;
+    final openByTicket = <String, Map<String, dynamic>>{};
+    for (final p in open) {
+      openByTicket[p.ticket] = p.toTradeJson(s!.balance, score);
+    }
+    final byKey = <String, Map<String, dynamic>>{};
+    for (final t in openByTicket.values) {
+      byKey[_tradeKey(t)] = t;
+    }
+    for (final raw in _lastTradesRaw) {
+      final m = Map<String, dynamic>.from(raw as Map);
+      final key = _tradeKey(m);
+      final ticket = (m['ticket'] ?? '').toString();
+      if (key.endsWith('|') && !openByTicket.containsKey(ticket)) continue;
+      byKey.putIfAbsent(key, () => m);
+    }
+    final merged = byKey.values.toList();
+    merged.sort((a, b) => (b['exit_time'] ?? b['entry_time'] ?? '')
+        .toString()
+        .compareTo((a['exit_time'] ?? a['entry_time'] ?? '').toString()));
+    if (merged.length > 1000) merged.removeRange(1000, merged.length);
+    _lastTradesRaw = merged;
+    _recentTrades = merged.map((t) => Trade.fromJson(t)).toList();
+  }
+
+  Future<void> _fetchTrades({
+    bool incremental = true,
+    String? before,
+    int limit = 200,
+  }) async {
     try {
       final useDelta = incremental &&
+          before == null &&
           _lastTradeCursor != null &&
           _lastTradeCursor!.isNotEmpty &&
           _lastTradesRaw.isNotEmpty;
-      final url = useDelta
-          ? '/api/device/bot/trades?since=${Uri.encodeComponent(_lastTradeCursor!)}'
-          : '/api/device/bot/trades';
+      final url = before != null
+          ? '/api/device/bot/trades?before=${Uri.encodeComponent(before)}&limit=$limit'
+          : useDelta
+              ? '/api/device/bot/trades?since=${Uri.encodeComponent(_lastTradeCursor!)}'
+              : '/api/device/bot/trades?limit=$limit';
       final tradeData = await _get(url);
       final tradesList = tradeData['trades'] as List? ?? [];
       final byKey = <String, Map<String, dynamic>>{};
-      if (useDelta) {
+      if (before == null) {
+        for (final t in _lastTradesRaw) {
+          final m = Map<String, dynamic>.from(t as Map);
+          final key = _tradeKey(m);
+          final ticket = (m['ticket'] ?? '').toString();
+          final closedTickets = tradesList.where((x) {
+            final m = Map<String, dynamic>.from(x as Map);
+            return (m['exit_time'] != null || m['closed_at'] != null) &&
+                (m['ticket'] ?? '').toString() == ticket;
+          }).toList();
+          if (key.endsWith('|') && closedTickets.isNotEmpty) continue;
+          byKey[key] = m;
+        }
+      } else {
         for (final t in _lastTradesRaw) {
           final m = Map<String, dynamic>.from(t as Map);
           byKey[_tradeKey(m)] = m;
@@ -821,13 +928,43 @@ class BotProvider extends ChangeNotifier {
       merged.sort((a, b) => (b['exit_time'] ?? b['entry_time'] ?? '')
           .toString()
           .compareTo((a['exit_time'] ?? a['entry_time'] ?? '').toString()));
-      if (merged.length > 300) merged.removeRange(300, merged.length);
+      if (merged.length > 1000) merged.removeRange(1000, merged.length);
       _lastTradesRaw = merged;
       _recentTrades = merged.map((t) => Trade.fromJson(t)).toList();
-      final cursor = tradeData['cursor']?.toString();
-      if (cursor != null && cursor.isNotEmpty) _lastTradeCursor = cursor;
+      if (before != null) {
+        _hasMoreTrades = tradesList.length >= limit;
+      } else {
+        final cursor = tradeData['cursor']?.toString();
+        if (cursor != null && cursor.isNotEmpty) _lastTradeCursor = cursor;
+        _hasMoreTrades = true;
+        _syncOpenTradesToRecent();
+      }
     } catch (e) {
       debugPrint('_fetchTrades failed: $e');
+    }
+  }
+
+  Future<void> loadOlderTrades() async {
+    if (_loadingOlderTrades || !_hasMoreTrades) return;
+    _loadingOlderTrades = true;
+    notifyListeners();
+    try {
+      String? oldest;
+      for (final raw in _lastTradesRaw) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        final ts = (m['exit_time'] ?? m['closed_at']).toString();
+        if (ts.isNotEmpty && (oldest == null || ts.compareTo(oldest) < 0)) {
+          oldest = ts;
+        }
+      }
+      if (oldest == null) {
+        _hasMoreTrades = false;
+        return;
+      }
+      await _fetchTrades(before: oldest, limit: 50);
+    } finally {
+      _loadingOlderTrades = false;
+      notifyListeners();
     }
   }
 
@@ -952,13 +1089,24 @@ class BotProvider extends ChangeNotifier {
       }),
     ]);
 
+    if (_state?.openTrades.isNotEmpty == true) {
+      _cacheState();
+    }
+
+    if (_tickCount % 3 == 0) {
+      await _fetchTrades().catchError((e) {
+        debugPrint('_tickLive trades: $e');
+      });
+      _syncOpenTradesToRecent();
+    }
+
     if (_tickCount % 6 == 0) {
       await Future.wait([
         _fetchLogs().catchError((e) {
           debugPrint('_tickLive logs: $e');
         }),
-        _fetchTrades().catchError((e) {
-          debugPrint('_tickLive trades: $e');
+        _fetchPerformance(period: '24h').catchError((e) {
+          debugPrint('_tickLive 24h perf: $e');
         }),
         _fetchNotifications().catchError((e) {
           debugPrint('_tickLive notifications: $e');
@@ -1042,7 +1190,7 @@ class BotProvider extends ChangeNotifier {
 
   void addLog(String message, {String level = 'INFO'}) {
     _logs.add(LogEntry(
-      time: DateTime.now().toIso8601String().substring(11, 19),
+      time: DateTime.now().toIso8601String(),
       message: message,
       level: level,
     ));
@@ -1339,7 +1487,8 @@ class BotProvider extends ChangeNotifier {
         }
         final msg = e.toString();
         final lower = msg.toLowerCase();
-        if (lower.contains('credentials verified, but account could not be saved')) {
+        if (lower
+            .contains('credentials verified, but account could not be saved')) {
           for (int i = 0; i < 2; i++) {
             if (await confirmSaved()) {
               await afterSave(alreadySaved: true, confirmed: true);
@@ -1442,6 +1591,9 @@ class BotProvider extends ChangeNotifier {
       _state = null;
       _recentTrades = [];
       _performance = null;
+      _dayPerformance = null;
+      _periodPerformance.clear();
+      _hasMoreTrades = true;
       _equityCurve = [];
       _yearlyCurve = [];
       _monthlyCurve = [];
@@ -1583,6 +1735,9 @@ class BotProvider extends ChangeNotifier {
     _state = null;
     _recentTrades = [];
     _performance = null;
+    _dayPerformance = null;
+    _periodPerformance.clear();
+    _hasMoreTrades = true;
     _equityCurve = [];
     _yearlyCurve = [];
     _monthlyCurve = [];
@@ -1656,8 +1811,7 @@ class BotProvider extends ChangeNotifier {
       addLog('Settings saved locally', level: 'INFO');
       return true;
     } catch (_) {
-      addLog('Settings could not be saved. Please try again.',
-          level: 'ERROR');
+      addLog('Settings could not be saved. Please try again.', level: 'ERROR');
       return false;
     }
   }
@@ -1692,26 +1846,23 @@ class BotProvider extends ChangeNotifier {
         await prefs.setString(_cacheKey('state'), jsonEncode(_lastStateRaw));
       }
       if (_lastPerfRaw.isNotEmpty) {
-        await prefs.setString(_cacheKey('performance'), jsonEncode(_lastPerfRaw));
+        await prefs.setString(
+            _cacheKey('performance'), jsonEncode(_lastPerfRaw));
+      }
+      if (_dayPerformance != null) {
+        await prefs.setString(_cacheKey('performance_24h'),
+            jsonEncode(_dayPerformance!.toJson()));
       }
       if (_lastEquityRaw.isNotEmpty) {
         await prefs.setString(_cacheKey('equity'), jsonEncode(_lastEquityRaw));
       }
       if (_lastYearlyRaw.isNotEmpty) {
-        await prefs.setString(_cacheKey('equity_yearly'), jsonEncode(_lastYearlyRaw));
+        await prefs.setString(
+            _cacheKey('equity_yearly'), jsonEncode(_lastYearlyRaw));
       }
       if (_lastMonthlyRaw.isNotEmpty) {
-        await prefs.setString(_cacheKey('equity_monthly'), jsonEncode(_lastMonthlyRaw));
-      }
-      if (_logs.isNotEmpty) {
         await prefs.setString(
-          _cacheKey('logs'),
-          jsonEncode(_logs.map((e) => {
-            'time': e.time,
-            'message': e.message,
-            'level': e.level,
-          }).toList()),
-        );
+            _cacheKey('equity_monthly'), jsonEncode(_lastMonthlyRaw));
       }
       if (_lastTradesRaw.isNotEmpty) {
         await prefs.setString(_cacheKey('trades'), jsonEncode(_lastTradesRaw));
@@ -1720,13 +1871,16 @@ class BotProvider extends ChangeNotifier {
         await prefs.setString(_cacheKey('trade_cursor'), _lastTradeCursor!);
       }
       if (_subscription.isNotEmpty) {
-        await prefs.setString(_cacheKey('subscription'), jsonEncode(_subscription));
+        await prefs.setString(
+            _cacheKey('subscription'), jsonEncode(_subscription));
       }
       if (_lastNotificationsRaw.isNotEmpty) {
-        await prefs.setString(_cacheKey('notifications'), jsonEncode(_lastNotificationsRaw));
+        await prefs.setString(
+            _cacheKey('notifications'), jsonEncode(_lastNotificationsRaw));
         await prefs.setInt(_cacheKey('unread_count'), _cachedUnreadCount);
       }
-      await prefs.setString(_cacheKey('email_prefs'), jsonEncode(_emailPrefs.toJson()));
+      await prefs.setString(
+          _cacheKey('email_prefs'), jsonEncode(_emailPrefs.toJson()));
       await prefs.setString(_cacheKey('config'), jsonEncode(_config.toJson()));
     } catch (e) {
       debugPrint('_cacheState failed: $e');
@@ -1736,6 +1890,7 @@ class BotProvider extends ChangeNotifier {
   Future<void> _loadCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_cacheKey('logs'));
       final stateRaw = prefs.getString(_cacheKey('state'));
       if (stateRaw != null) {
         _lastStateRaw = Map<String, dynamic>.from(jsonDecode(stateRaw));
@@ -1746,6 +1901,12 @@ class BotProvider extends ChangeNotifier {
       if (perfRaw != null) {
         _lastPerfRaw = Map<String, dynamic>.from(jsonDecode(perfRaw));
         _performance = Performance.fromJson(_lastPerfRaw);
+      }
+      final dayRaw = prefs.getString(_cacheKey('performance_24h'));
+      if (dayRaw != null) {
+        _dayPerformance =
+            Performance.fromJson(Map<String, dynamic>.from(jsonDecode(dayRaw)));
+        _periodPerformance['24h'] = _dayPerformance!;
       }
       final eqRaw = prefs.getString(_cacheKey('equity'));
       if (eqRaw != null) {
@@ -1767,13 +1928,6 @@ class BotProvider extends ChangeNotifier {
         _monthlyCurve = _lastMonthlyRaw
             .map((p) => EquityPoint.fromJson(Map<String, dynamic>.from(p)))
             .toList();
-      }
-      final logsRaw = prefs.getString(_cacheKey('logs'));
-      if (logsRaw != null) {
-        _logs.clear();
-        for (final l in (jsonDecode(logsRaw) as List)) {
-          _logs.add(LogEntry.fromJson(Map<String, dynamic>.from(l)));
-        }
       }
       final tradesRaw = prefs.getString(_cacheKey('trades'));
       if (tradesRaw != null) {
@@ -1797,11 +1951,13 @@ class BotProvider extends ChangeNotifier {
       }
       final emailRaw = prefs.getString(_cacheKey('email_prefs'));
       if (emailRaw != null) {
-        _emailPrefs = EmailPrefs.fromJson(Map<String, dynamic>.from(jsonDecode(emailRaw)));
+        _emailPrefs = EmailPrefs.fromJson(
+            Map<String, dynamic>.from(jsonDecode(emailRaw)));
       }
       final cfgRaw = prefs.getString(_cacheKey('config'));
       if (cfgRaw != null) {
-        _config = BotConfig.fromJson(Map<String, dynamic>.from(jsonDecode(cfgRaw)));
+        _config =
+            BotConfig.fromJson(Map<String, dynamic>.from(jsonDecode(cfgRaw)));
       }
       notifyListeners();
     } catch (e) {

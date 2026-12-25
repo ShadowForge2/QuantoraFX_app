@@ -1,3 +1,5 @@
+import 'bot_state.dart';
+
 class Trade {
   final String id;
   final DateTime entryTime;
@@ -35,19 +37,18 @@ class Trade {
   bool get isOpen => exitTime == null;
   int get priceDecimals {
     final s = symbol.toUpperCase();
-    if (s.contains('US100') || s.contains('NASD') || s.contains('NAS')) return 1;
+    if (s.contains('US100') || s.contains('NASD') || s.contains('NAS')) {
+      return 1;
+    }
     if (s.contains('XAU') || s.contains('GOLD')) return 2;
     return entryPrice > 10000 ? 1 : 2;
   }
-  int get barsHeld => exitTime != null
-      ? exitTime!.difference(entryTime).inMinutes ~/ 5
-      : 0;
+
+  int get barsHeld =>
+      exitTime != null ? exitTime!.difference(entryTime).inMinutes ~/ 5 : 0;
 
   factory Trade.fromJson(Map<String, dynamic> json) {
-    DateTime? parseTime(String? val) {
-      if (val == null || val.isEmpty) return null;
-      return DateTime.tryParse(val);
-    }
+    DateTime? parseTime(String? val) => parseUtcTime(val);
 
     return Trade(
       id: json['id']?.toString() ?? json['ticket']?.toString() ?? '',

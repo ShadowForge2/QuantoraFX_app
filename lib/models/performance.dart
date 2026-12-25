@@ -1,4 +1,7 @@
+import 'bot_state.dart';
+
 class Performance {
+  final String period;
   final int totalTrades;
   final int wins;
   final int losses;
@@ -21,6 +24,7 @@ class Performance {
   final List<DailyBreakdown> daily;
 
   Performance({
+    this.period = 'all',
     required this.totalTrades,
     required this.wins,
     required this.losses,
@@ -45,6 +49,7 @@ class Performance {
 
   factory Performance.fromJson(Map<String, dynamic> json) {
     return Performance(
+      period: (json['period'] ?? 'all').toString(),
       totalTrades: json['trades'] ?? 0,
       wins: json['wins'] ?? 0,
       losses: json['losses'] ?? 0,
@@ -73,6 +78,44 @@ class Performance {
           [],
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        'period': period,
+        'trades': totalTrades,
+        'wins': wins,
+        'losses': losses,
+        'win_rate': winRate,
+        'gross_profit': grossProfit,
+        'gross_loss': grossLoss,
+        'net_pnl': netPnl,
+        'profit_factor': profitFactor,
+        'avg_win': avgWin,
+        'avg_loss': avgLoss,
+        'max_dd': maxDrawdown,
+        'starting_balance': startingBalance,
+        'ending_balance': endingBalance,
+        'return_pct': returnPct,
+        'net_deposits': netDeposits,
+        'deposits': deposits,
+        'withdrawals': withdrawals,
+        'trading_pnl': tradingPnl,
+        'monthly': monthly
+            .map((m) => {
+                  'month': m.month,
+                  'trades': m.trades,
+                  'pnl': m.pnl,
+                  'wr': m.winRate
+                })
+            .toList(),
+        'daily': daily
+            .map((d) => {
+                  'date': d.date,
+                  'trades': d.trades,
+                  'pnl': d.pnl,
+                  'wr': d.winRate
+                })
+            .toList(),
+      };
 }
 
 class DailyBreakdown {
@@ -129,7 +172,7 @@ class EquityPoint {
 
   factory EquityPoint.fromJson(Map<String, dynamic> json) {
     return EquityPoint(
-      time: DateTime.tryParse(json['time'] ?? '') ?? DateTime.now(),
+      time: parseUtcTime(json['time']?.toString()) ?? DateTime.now(),
       balance: (json['balance'] ?? 0).toDouble(),
     );
   }

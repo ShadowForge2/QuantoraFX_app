@@ -27,27 +27,35 @@ class TradeTile extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
                     color: dirColor.withValues(alpha: 0.2),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     trade.direction,
-                    style: TextStyle(color: dirColor, fontWeight: FontWeight.bold, fontSize: 12),
+                    style: TextStyle(
+                        color: dirColor,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 12),
                   ),
                 ),
                 if (trade.symbol.isNotEmpty) ...[
                   const SizedBox(width: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                     decoration: BoxDecoration(
                       color: Colors.white.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
                       trade.symbol,
-                      style: const TextStyle(color: kTextSecondary, fontSize: 10, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                          color: kTextSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                 ],
@@ -62,7 +70,8 @@ class TradeTile extends StatelessWidget {
                         trade.id,
                         maxLines: 1,
                         softWrap: false,
-                        style: const TextStyle(color: kTextSecondary, fontSize: 11),
+                        style: const TextStyle(
+                            color: kTextSecondary, fontSize: 11),
                       ),
                     ),
                   ),
@@ -70,26 +79,40 @@ class TradeTile extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   '\$${trade.pnl.toStringAsFixed(2)}',
-                  style: TextStyle(color: pnlColor, fontWeight: FontWeight.bold, fontSize: 15),
+                  style: TextStyle(
+                      color: pnlColor,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15),
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Row(
               children: [
-                _info('Entry', '\$${trade.entryPrice.toStringAsFixed(trade.priceDecimals)}'),
+                _info('Entry',
+                    '\$${trade.entryPrice.toStringAsFixed(trade.priceDecimals)}'),
                 const SizedBox(width: 16),
-                _info('Exit', trade.exitPrice != null ? '\$${trade.exitPrice!.toStringAsFixed(trade.priceDecimals)}' : 'Open'),
+                _info(
+                    'Exit',
+                    trade.exitPrice != null
+                        ? '\$${trade.exitPrice!.toStringAsFixed(trade.priceDecimals)}'
+                        : 'Open'),
                 const SizedBox(width: 16),
                 _info('Score', trade.score.toStringAsFixed(3)),
                 const Spacer(),
-                Text(trade.exitReason, style: const TextStyle(color: kTextSecondary, fontSize: 11)),
+                Text(trade.isOpen ? 'LIVE' : trade.exitReason,
+                    style: TextStyle(
+                        color: trade.isOpen ? kGold : kTextSecondary,
+                        fontSize: 11,
+                        fontWeight:
+                            trade.isOpen ? FontWeight.w800 : FontWeight.w400)),
               ],
             ),
             const SizedBox(height: 4),
             Row(
               children: [
-                _info('Time', '${trade.entryTime.hour.toString().padLeft(2, '0')}:${trade.entryTime.minute.toString().padLeft(2, '0')}'),
+                _info('Time',
+                    '${trade.entryTime.hour.toString().padLeft(2, '0')}:${trade.entryTime.minute.toString().padLeft(2, '0')}'),
                 const SizedBox(width: 16),
                 _info('Lot', trade.lot.toStringAsFixed(3)),
                 const SizedBox(width: 16),
@@ -106,8 +129,10 @@ class TradeTile extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 10)),
-        Text(value, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        Text(label,
+            style: const TextStyle(color: kTextSecondary, fontSize: 10)),
+        Text(value,
+            style: const TextStyle(color: Colors.white70, fontSize: 12)),
       ],
     );
   }

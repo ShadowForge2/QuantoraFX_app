@@ -42,7 +42,7 @@ class _TerminalLogState extends State<TerminalLog> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_scrollCtrl.hasClients) {
           _scrollCtrl.animateTo(
-            _scrollCtrl.position.maxScrollExtent,
+            0,
             duration: const Duration(milliseconds: 200),
             curve: Curves.easeOut,
           );
@@ -138,18 +138,21 @@ class _TerminalLogState extends State<TerminalLog> {
                   )
                 : ListView.builder(
                     controller: _scrollCtrl,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     itemCount: widget.logs.length,
                     itemBuilder: (context, i) {
-                      final entry = widget.logs[i];
+                      final entry = widget.logs[widget.logs.length - 1 - i];
+                      final timeLabel = entry.time.length >= 8
+                          ? entry.time.substring(entry.time.length - 8)
+                          : entry.time;
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 1),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              entry.time,
+                              timeLabel,
                               style: const TextStyle(
                                 color: Color(0xFF555555),
                                 fontSize: 10,
