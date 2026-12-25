@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/bot_provider.dart';
 import '../providers/device_provider.dart';
@@ -66,7 +66,8 @@ class _ControlsScreenState extends State<ControlsScreen> {
       if (bp.subscriptionBlocked) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Please subscribe to continue using the service'),
+            content:
+                const Text('Please subscribe to continue using the service'),
             backgroundColor: Colors.orange.shade700,
             behavior: SnackBarBehavior.floating,
             duration: const Duration(seconds: 4),
@@ -74,16 +75,18 @@ class _ControlsScreenState extends State<ControlsScreen> {
               label: 'SUBSCRIBE',
               textColor: Colors.white,
               onPressed: hapt(() => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const SubscriptionScreen()),
-              )),
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const SubscriptionScreen()),
+                  )),
             ),
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: const Text('Connect a demo or live account first'),
+            content: Text(bp.connectionError ??
+                'No account configured. Please add credentials first.'),
             backgroundColor: Colors.red.shade700,
             behavior: SnackBarBehavior.floating,
             action: SnackBarAction(
@@ -98,7 +101,7 @@ class _ControlsScreenState extends State<ControlsScreen> {
   }
 
   Widget _buildBotControlCard(BuildContext context, s, BotProvider bp) {
-    final isRunning = s != null && s.status == 'running';
+    final isRunning = bp.botRunning || (s != null && s.status == 'running');
     final isConnecting = bp.connecting;
     final progressText = bp.startProgress;
     final connectionError = bp.connectionError;
@@ -129,9 +132,12 @@ class _ControlsScreenState extends State<ControlsScreen> {
                 size: 14,
               ),
               const Spacer(),
-              if (s != null && !isConnecting) Text(s.state.replaceAll('_', ' '), style: const TextStyle(color: kTextSecondary)),
+              if (s != null && !isConnecting)
+                Text(s.state.replaceAll('_', ' '),
+                    style: const TextStyle(color: kTextSecondary)),
               if (isConnecting && progressText != null)
-                Text(progressText, style: const TextStyle(color: kGold, fontSize: 12)),
+                Text(progressText,
+                    style: const TextStyle(color: kGold, fontSize: 12)),
             ],
           ),
           const SizedBox(height: 20),
@@ -146,12 +152,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 14),
+                  const Icon(Icons.error_outline_rounded,
+                      color: Colors.redAccent, size: 14),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       connectionError,
-                      style: const TextStyle(color: Colors.redAccent, fontSize: 12, height: 1.3),
+                      style: const TextStyle(
+                          color: Colors.redAccent, fontSize: 12, height: 1.3),
                     ),
                   ),
                 ],
@@ -163,18 +171,31 @@ class _ControlsScreenState extends State<ControlsScreen> {
             children: [
               if (!isRunning)
                 ElevatedButton.icon(
-                  onPressed: (_isStarting || isConnecting) ? null : hapt(() => _startBot(context, bp)),
+                  onPressed: (_isStarting || isConnecting)
+                      ? null
+                      : hapt(() => _startBot(context, bp)),
                   icon: (_isStarting || isConnecting)
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white))
                       : const Icon(Icons.play_arrow),
-                  label: Text(isConnecting ? 'Connecting...' : _isStarting ? 'Starting...' : 'Start Bot'),
+                  label: Text(isConnecting
+                      ? 'Connecting...'
+                      : _isStarting
+                          ? 'Starting...'
+                          : 'Start Bot'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.green,
                     foregroundColor: Colors.white,
-                    disabledBackgroundColor: Colors.green.withValues(alpha: 0.4),
+                    disabledBackgroundColor:
+                        Colors.green.withValues(alpha: 0.4),
                     disabledForegroundColor: Colors.white60,
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 )
               else
@@ -185,8 +206,10 @@ class _ControlsScreenState extends State<ControlsScreen> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.red,
                     side: const BorderSide(color: Colors.red),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 24, vertical: 14),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12)),
                   ),
                 ),
             ],
@@ -207,13 +230,19 @@ class _ControlsScreenState extends State<ControlsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Risk Protection', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: -0.2)),
+          const Text('Risk Protection',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: -0.2)),
           const SizedBox(height: 12),
           _riskRow('Risk per trade', 'Fixed by strategy'),
           _riskRow('Stop loss', 'Automatic'),
           _riskRow('Take profit', 'Automatic'),
           _riskRow('Max open positions', '1 at a time'),
-          _riskRow('Pre-trade check', 'Bot validates risk thresholds before every trade'),
+          _riskRow('Pre-trade check',
+              'Bot validates risk thresholds before every trade'),
           const SizedBox(height: 10),
           Text(
             'These safeguards are managed by the bot to protect your account.',
@@ -230,9 +259,17 @@ class _ControlsScreenState extends State<ControlsScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Expanded(child: Text(label, style: const TextStyle(color: kTextSecondary, fontSize: 13))),
+          Expanded(
+              child: Text(label,
+                  style: const TextStyle(color: kTextSecondary, fontSize: 13))),
           const SizedBox(width: 12),
-          Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600))),
+          Flexible(
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600))),
         ],
       ),
     );
@@ -253,7 +290,12 @@ class _ControlsScreenState extends State<ControlsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Trading Sessions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: -0.2)),
+          const Text('Trading Sessions',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                  letterSpacing: -0.2)),
           const SizedBox(height: 12),
           _sessionToggle(
             'Auto',
@@ -268,11 +310,13 @@ class _ControlsScreenState extends State<ControlsScreen> {
                   _draftNewYorkSession = false;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: const Text('The bot auto-selects the best time for you'),
+                      content: const Text(
+                          'The bot auto-selects the best time for you'),
                       backgroundColor: kGold,
                       behavior: SnackBarBehavior.floating,
                       duration: const Duration(seconds: 3),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10)),
                     ),
                   );
                 }
@@ -313,11 +357,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
     );
   }
 
-  Widget _sessionToggle(String label, String subtitle, bool value, Function(bool) onChanged) {
+  Widget _sessionToggle(
+      String label, String subtitle, bool value, Function(bool) onChanged) {
     return SwitchListTile(
-      title: Text(label, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+      title: Text(label,
+          style: const TextStyle(color: Colors.white70, fontSize: 13)),
       subtitle: subtitle.isNotEmpty
-          ? Text(subtitle, style: const TextStyle(color: kTextMuted, fontSize: 11))
+          ? Text(subtitle,
+              style: const TextStyle(color: kTextMuted, fontSize: 11))
           : null,
       value: value,
       onChanged: onChanged,
@@ -337,7 +384,8 @@ class _ControlsScreenState extends State<ControlsScreen> {
           children: [
             Icon(Icons.stop_circle_outlined, color: Colors.redAccent, size: 22),
             SizedBox(width: 10),
-            Text('Stop Bot', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
+            Text('Stop Bot',
+                style: TextStyle(color: Colors.redAccent, fontSize: 16)),
           ],
         ),
         content: const Text(
@@ -347,11 +395,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
         actions: [
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(false)),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            child:
+                const Text('Cancel', style: TextStyle(color: Colors.white54)),
           ),
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(true)),
-            child: const Text('Stop', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+            child: const Text('Stop',
+                style: TextStyle(
+                    color: Colors.redAccent, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -378,9 +429,11 @@ class _ControlsScreenState extends State<ControlsScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Colors.redAccent, size: 22),
+            Icon(Icons.warning_amber_rounded,
+                color: Colors.redAccent, size: 22),
             SizedBox(width: 10),
-            Text('Close All Positions', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
+            Text('Close All Positions',
+                style: TextStyle(color: Colors.redAccent, fontSize: 16)),
           ],
         ),
         content: const Text(
@@ -391,11 +444,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
         actions: [
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(false)),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            child:
+                const Text('Cancel', style: TextStyle(color: Colors.white54)),
           ),
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(true)),
-            child: const Text('Close All', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+            child: const Text('Close All',
+                style: TextStyle(
+                    color: Colors.redAccent, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -412,7 +468,9 @@ class _ControlsScreenState extends State<ControlsScreen> {
       try {
         final accounts = await bp.getAccounts();
         if (accounts.isNotEmpty) {
-          identifier = (accounts.first['identifier'] as String? ?? '').trim().toLowerCase();
+          identifier = (accounts.first['identifier'] as String? ?? '')
+              .trim()
+              .toLowerCase();
         }
       } catch (_) {}
     }
@@ -427,7 +485,8 @@ class _ControlsScreenState extends State<ControlsScreen> {
           children: [
             Icon(Icons.link_off, color: Colors.redAccent, size: 22),
             SizedBox(width: 10),
-            Text('Disconnect Account', style: TextStyle(color: Colors.redAccent, fontSize: 16)),
+            Text('Disconnect Account',
+                style: TextStyle(color: Colors.redAccent, fontSize: 16)),
           ],
         ),
         content: const Text(
@@ -439,11 +498,14 @@ class _ControlsScreenState extends State<ControlsScreen> {
         actions: [
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(false)),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white54)),
+            child:
+                const Text('Cancel', style: TextStyle(color: Colors.white54)),
           ),
           TextButton(
             onPressed: hapt(() => Navigator.of(ctx).pop(true)),
-            child: const Text('Disconnect', style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold)),
+            child: const Text('Disconnect',
+                style: TextStyle(
+                    color: Colors.redAccent, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
@@ -470,7 +532,11 @@ class _ControlsScreenState extends State<ControlsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Danger Zone', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.redAccent)),
+          const Text('Danger Zone',
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.redAccent)),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
@@ -504,8 +570,3 @@ class _ControlsScreenState extends State<ControlsScreen> {
     );
   }
 }
-
-
-
-
-
