@@ -118,9 +118,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         }
         acct ??= accts.first;
       }
-      final acctId =
-          (acct?['identifier'] ?? '').toString().trim().toLowerCase();
-      if (acct != null && (currentEmail.isEmpty || acctId == currentEmail)) {
+      if (acct != null) {
         _savedApiKey = acct['api_key'] as String?;
         _savedIdentifier = acct['identifier'] as String?;
         _hasSavedCredentials = true;
