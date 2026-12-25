@@ -74,6 +74,7 @@ class BotProvider extends ChangeNotifier {
 
   Future<void>? _fetchAllInFlight;
   bool _initialDataLoadedThisSession = false;
+  bool _autoRestoreAttempted = false;
   bool _loadingOlderTrades = false;
   bool _hasMoreTrades = true;
 
@@ -647,7 +648,14 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAllNow() async {
-    final accounts = await getAccounts();
+    var accounts = await getAccounts();
+    if (accounts.isEmpty && !_autoRestoreAttempted && _device.hasTradingEmail) {
+      _autoRestoreAttempted = true;
+      final email = _device.tradingEmail!.trim().toLowerCase();
+      final restored = await restoreAccountByEmail(email);
+      if (restored) return;
+      accounts = await getAccounts(force: true);
+    }
     await _syncAccountMode(accounts);
     await _fetchState();
     _syncOpenTradesToRecent();
@@ -1192,7 +1200,12 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
     addLog('Starting bot...');
     try {
-      final accts = await getAccounts();
+      var accts = await getAccounts();
+      if (accts.isEmpty && _device.hasTradingEmail) {
+        _autoRestoreAttempted = true;
+        await restoreAccountByEmail(_device.tradingEmail!.trim().toLowerCase());
+        accts = await getAccounts(force: true);
+      }
       if (accts.isEmpty) {
         _startProgress = null;
         addLog('No account configured. Please add credentials first.',
@@ -1767,6 +1780,7 @@ class BotProvider extends ChangeNotifier {
     _invalidateAccountsCache();
     _lastRestoreEmail = null;
     _restoredEmail = null;
+    _autoRestoreAttempted = false;
     _restoreSucceededThisSession = false;
     _restoreError = null;
     _restoreEpoch++;
