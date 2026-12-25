@@ -445,8 +445,23 @@ class BotProvider extends ChangeNotifier {
     try {
       final status = await _fetchConnectionStatus();
       final connected = status['connected'] == true;
+      final waiting = status['waiting_for_funds'] == true;
       final error = status['error'] as String?;
-      if (connected) {
+      if (waiting) {
+        _connecting = false;
+        _connectionError = null;
+        _connectionStatusTimer?.cancel();
+        final bal = (status['balance'] as num?)?.toDouble() ?? 0;
+        final min = (status['min_balance'] as num?)?.toDouble() ?? 10;
+        addLog(
+          'Insufficient funds, please top up your account to continue trading. '
+          'Low balance (\$${bal.toStringAsFixed(2)}) — waiting for deposit. '
+          'Minimum \$${min.toStringAsFixed(2)} required to start trading.',
+          level: 'WARNING',
+        );
+        await _fetchState();
+        notifyListeners();
+      } else if (connected) {
         _connecting = false;
         _connectionError = null;
         _connectionStatusTimer?.cancel();
@@ -632,7 +647,8 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAllNow() async {
-    final accountsFuture = getAccounts();
+    final accounts = await getAccounts();
+    await _syncAccountMode(accounts);
     await _fetchState();
     _syncOpenTradesToRecent();
     _loading = false;
@@ -642,7 +658,6 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
 
     await Future.wait([
-      accountsFuture,
       _fetchSubscription(),
       _fetchPerformance(),
       _fetchPerformance(period: '24h'),
@@ -968,17 +983,6 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _fetchEquityCurve() async {
-    await Future.wait([
-      _fetchEquityCurvePeriod('all', (raw, points) {
-        _lastEquityRaw = raw;
-        _equityCurve = points;
-      }),
-      _fetchEquityCurvePeriod('yearly', (_, points) => _yearlyCurve = points),
-      _fetchEquityCurvePeriod('monthly', (_, points) => _monthlyCurve = points),
-    ]);
-  }
-
   Future<void> _fetchEquityCurvePeriod(String period,
       void Function(List<dynamic> raw, List<EquityPoint> points) setter) async {
     try {
@@ -1145,49 +1149,6 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _fetchStateAndLogs() async {
-    try {
-      final results = await Future.wait([
-        _get('/api/device/bot/state').catchError((e) {
-          debugPrint('_fetchStateAndLogs state: $e');
-          return <String, dynamic>{};
-        }),
-        _get('/api/device/bot/logs').catchError((e) {
-          debugPrint('_fetchStateAndLogs logs: $e');
-          return <String, dynamic>{};
-        }),
-      ]);
-      final stateData = results[0];
-      if (stateData.isNotEmpty && stateData.containsKey('bot')) {
-        _state = BotState.fromApiResponse(stateData);
-        _botRunning = stateData['running'] == true;
-      } else if (stateData.isEmpty) {
-        _state ??= _defaultState();
-      }
-      if (stateData.containsKey('running')) {
-        _botRunning = stateData['running'] == true;
-      }
-
-      final logData = results[1];
-      final backendLogs = (logData['logs'] as List?)
-              ?.map((l) => LogEntry.fromJson(l))
-              .toList() ??
-          [];
-      if (backendLogs.isNotEmpty) {
-        final existingMsgs = _logs.map((e) => e.message).toSet();
-        for (final entry in backendLogs) {
-          if (!existingMsgs.contains(entry.message)) {
-            _logs.add(entry);
-          }
-        }
-        if (_logs.length > 200) _logs.removeRange(0, _logs.length - 200);
-      }
-    } catch (e) {
-      debugPrint('_fetchStateAndLogs failed: $e');
-      _state ??= _defaultState();
-    }
-  }
-
   void addLog(String message, {String level = 'INFO'}) {
     _logs.add(LogEntry(
       time: DateTime.now().toIso8601String(),
@@ -1269,11 +1230,11 @@ class BotProvider extends ChangeNotifier {
         _botRunning = true;
         _subscriptionBlocked = false;
         _connecting = true;
-        _startProgress = 'Bot started, waiting for connection...';
-        addLog('Bot started, waiting for connection...', level: 'TRADE');
+        _startProgress = 'Starting bot...';
+        addLog('Bot start requested.', level: 'TRADE');
         await _device.markBotStarted();
         _startConnectionPolling(
-            interval: const Duration(seconds: 3), maxPolls: 20);
+            interval: const Duration(seconds: 3), maxPolls: 40);
         _startProgress = null;
         notifyListeners();
         return true;
@@ -1327,8 +1288,12 @@ class BotProvider extends ChangeNotifier {
       addLog('Bot stopped successfully', level: 'WARNING');
       notifyListeners();
       return null;
-    } catch (_) {
-      final message = _failureMessage(_botStopErrorMessage);
+    } catch (e) {
+      final raw = e.toString().replaceFirst('Exception: ', '');
+      final message = raw.toLowerCase().contains('position') ||
+              raw.toLowerCase().contains('idle')
+          ? raw
+          : _failureMessage(_botStopErrorMessage);
       addLog(message, level: 'ERROR');
       notifyListeners();
       return message;
@@ -1394,6 +1359,7 @@ class BotProvider extends ChangeNotifier {
 
   Future<String?> addAccount(
       String apiKey, String identifier, String password, bool demo) async {
+    final prevDemo = _accountDemo;
     _connectionError = null;
     _accountNotice = null;
     _connecting = true;
@@ -1461,6 +1427,22 @@ class BotProvider extends ChangeNotifier {
         });
         if (res['success'] == true) {
           _accountNotice = res['notice']?.toString();
+          if (res['mode_switched'] == true ||
+              (prevDemo != null && prevDemo != demo)) {
+            await _clearDeviceCache();
+            _resetBotDataCache();
+            try {
+              final prefs = await SharedPreferences.getInstance();
+              await prefs.setString(_modePrefKey, demo ? 'demo' : 'live');
+            } catch (_) {}
+            _accountDemo = demo;
+            addLog(
+              demo
+                  ? 'Switched to Demo account. Fresh demo data loaded.'
+                  : 'Switched to Live account. Fresh live data loaded.',
+              level: 'INFO',
+            );
+          }
           final canonical =
               res['canonical_identifier']?.toString().trim().toLowerCase();
           if (canonical != null && canonical.isNotEmpty && canonical != ident) {
@@ -1475,6 +1457,19 @@ class BotProvider extends ChangeNotifier {
             autoStarted: res['auto_started'] == true,
             alreadyRunning: res['already_running'] == true,
           );
+          if (res['mode_switched'] == true) {
+            await Future.wait([
+              _fetchState(),
+              _fetchLogs(),
+              _fetchTrades(),
+              _fetchPerformance(),
+              _fetchPerformance(period: '24h'),
+              _fetchSubscription(),
+            ]);
+            _syncOpenTradesToRecent();
+            _cacheState();
+            notifyListeners();
+          }
           return null;
         }
       } catch (e) {
@@ -1709,6 +1704,45 @@ class BotProvider extends ChangeNotifier {
     return false;
   }
 
+  Future<String?> switchMode(bool demo) async {
+    try {
+      final data = await _post('/api/device/account/mode', {'demo': demo});
+      if (data['success'] == true) {
+        await _clearDeviceCache();
+        _resetBotDataCache();
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_modePrefKey, demo ? 'demo' : 'live');
+        } catch (_) {}
+        _accountDemo = demo;
+        await Future.wait([
+          getAccounts(force: true),
+          _fetchState(),
+          _fetchLogs(),
+          _fetchTrades(),
+          _fetchPerformance(),
+          _fetchPerformance(period: '24h'),
+          _fetchSubscription(),
+          _fetchEmailPrefs(),
+        ]);
+        _syncOpenTradesToRecent();
+        _cacheState();
+        addLog(
+          demo
+              ? 'Switched to Demo account. Fresh demo data loaded.'
+              : 'Switched to Live account. Fresh live data loaded.',
+          level: 'INFO',
+        );
+        notifyListeners();
+        return null;
+      }
+    } catch (e) {
+      return _failureMessage(
+          'Account mode could not be changed. Please try again.');
+    }
+    return 'Account mode could not be changed. Please try again.';
+  }
+
   Future<bool> removeAccount(String identifier) async {
     final ident = identifier.trim().toLowerCase();
     var detachedRemote = ident.isEmpty;
@@ -1780,8 +1814,8 @@ class BotProvider extends ChangeNotifier {
   Future<bool> verifyPayment(String reference) async {
     await _post('/api/payment/verify', {'reference': reference});
     addLog('Payment verified', level: 'INFO');
-    _subscription['unpaid_fees'] = 0.0;
-    _subscription['subscribed'] = true;
+    await _fetchSubscription();
+    await _fetchState();
     notifyListeners();
     return true;
   }
@@ -1826,13 +1860,57 @@ class BotProvider extends ChangeNotifier {
   List<dynamic> _lastNotificationsRaw = [];
   int _cachedUnreadCount = 0;
 
-  String _cacheKey(String suffix) => '${_cachePrefix}$suffix';
+  String get _modePrefKey =>
+      '${_cachePrefix}mode_${_device.deviceId ?? 'device'}';
+  String get _modeTag => _accountDemo == false ? 'live' : 'demo';
+
+  String _cacheKey(String suffix) =>
+      '$_cachePrefix${_device.deviceId ?? 'device'}_${_modeTag}_$suffix';
+
+  void _resetBotDataCache() {
+    _lastStateRaw = {};
+    _lastPerfRaw = {};
+    _lastEquityRaw = [];
+    _lastYearlyRaw = [];
+    _lastMonthlyRaw = [];
+    _lastTradesRaw = [];
+    _lastTradeCursor = null;
+    _state = null;
+    _performance = null;
+    _dayPerformance = null;
+    _periodPerformance.clear();
+    _equityCurve = [];
+    _yearlyCurve = [];
+    _monthlyCurve = [];
+    _recentTrades = [];
+    _logs.clear();
+    _botRunning = false;
+    _connecting = false;
+    _connectionStatusTimer?.cancel();
+  }
+
+  Future<void> _syncAccountMode(List<dynamic> accounts) async {
+    final bool? demo = accounts.isEmpty ? null : accounts.first['demo'] == true;
+    final String? mode = demo == null ? null : (demo ? 'demo' : 'live');
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prev = prefs.getString(_modePrefKey);
+      if (mode != null && prev != null && prev != mode) {
+        await _clearDeviceCache();
+        _resetBotDataCache();
+      }
+      if (mode != null && prev != mode) {
+        await prefs.setString(_modePrefKey, mode);
+      }
+    } catch (_) {}
+    _accountDemo = demo;
+  }
 
   Future<void> _clearDeviceCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
-        if (key.startsWith(_cachePrefix)) {
+        if (key.startsWith(_cachePrefix) && key != _modePrefKey) {
           await prefs.remove(key);
         }
       }
@@ -1890,6 +1968,12 @@ class BotProvider extends ChangeNotifier {
   Future<void> _loadCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final savedMode = prefs.getString(_modePrefKey);
+      if (savedMode == 'live') {
+        _accountDemo = false;
+      } else if (savedMode == 'demo') {
+        _accountDemo = true;
+      }
       await prefs.remove(_cacheKey('logs'));
       final stateRaw = prefs.getString(_cacheKey('state'));
       if (stateRaw != null) {
