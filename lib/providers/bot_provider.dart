@@ -1248,7 +1248,12 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      final message = _failureMessage(_botConnectionErrorMessage);
+      final backendError = result['error'] as String?;
+      final message = (backendError != null &&
+              backendError.isNotEmpty &&
+              !backendError.toLowerCase().contains('connection failed'))
+          ? backendError
+          : _failureMessage(_botConnectionErrorMessage);
       addLog(message, level: 'ERROR');
       _connectionError = message;
       notifyListeners();
