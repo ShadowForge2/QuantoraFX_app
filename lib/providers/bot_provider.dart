@@ -86,7 +86,7 @@ class BotProvider extends ChangeNotifier {
   static const _cachePrefix = 'bp_cache_';
 
   static const _botConnectionErrorMessage =
-      'Bot connection issue. Check your credentials and try again.';
+      'Could not start the bot. Please try again.';
   static const _accountSaveErrorMessage =
       'Account could not be saved. Please try again.';
   static const _botStopErrorMessage =
@@ -478,6 +478,18 @@ class BotProvider extends ChangeNotifier {
         _connectionError = message;
         _connectionStatusTimer?.cancel();
         addLog(message, level: 'ERROR');
+        notifyListeners();
+      } else if (status['connecting'] != true && !_botRunning) {
+        _connecting = false;
+        _connectionStatusTimer?.cancel();
+        await _fetchState();
+        final err = (_state?.state == 'STOPPED')
+            ? 'Bot could not start. Please try again.'
+            : null;
+        if (err != null) {
+          _connectionError = err;
+          addLog(err, level: 'ERROR');
+        }
         notifyListeners();
       }
     } catch (e) {
