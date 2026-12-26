@@ -56,6 +56,8 @@ class BotProvider extends ChangeNotifier {
   String? _accountNotice;
   String? _startProgress;
   Timer? _connectionStatusTimer;
+  bool _waitingForFundsLogged = false;
+  bool _connectedLogged = false;
 
   List<NotificationItem> _notifications = [];
   int _unreadCount = 0;
@@ -135,7 +137,7 @@ class BotProvider extends ChangeNotifier {
   bool get botRunning => _botRunning;
   Map<String, dynamic> get subscription => _subscription;
   bool get canTrade => _subscription['can_trade'] == true;
-  bool get isDemo => _subscription['demo'] == true;
+  bool get isDemo => _accountDemo ?? (_subscription['demo'] == true);
   bool get trialActive => _subscription['trial_active'] == true;
   int get daysRemaining => _subscription['days_remaining'] ?? 0;
   double get dueAmount => (_subscription['due_amount'] ?? 0).toDouble();
@@ -447,30 +449,41 @@ class BotProvider extends ChangeNotifier {
       final status = await _fetchConnectionStatus();
       final connected = status['connected'] == true;
       final waiting = status['waiting_for_funds'] == true;
+      final connecting = status['connecting'] == true;
       final error = status['error'] as String?;
       if (waiting) {
+        _botRunning = true;
         _connecting = false;
         _connectionError = null;
-        _connectionStatusTimer?.cancel();
-        final bal = (status['balance'] as num?)?.toDouble() ?? 0;
-        final min = (status['min_balance'] as num?)?.toDouble() ?? 10;
-        addLog(
-          'Insufficient funds, please top up your account to continue trading. '
-          'Low balance (\$${bal.toStringAsFixed(2)}) — waiting for deposit. '
-          'Minimum \$${min.toStringAsFixed(2)} required to start trading.',
-          level: 'WARNING',
-        );
+        if (!_waitingForFundsLogged) {
+          _waitingForFundsLogged = true;
+          final bal = (status['balance'] as num?)?.toDouble() ?? 0;
+          final min = (status['min_balance'] as num?)?.toDouble() ?? 10;
+          addLog(
+            'Insufficient funds, please top up your account to continue trading. '
+            'Low balance (\$${bal.toStringAsFixed(2)}) — waiting for deposit. '
+            'Minimum \$${min.toStringAsFixed(2)} required to start trading.',
+            level: 'WARNING',
+          );
+        }
         await _fetchState();
         notifyListeners();
       } else if (connected) {
+        _botRunning = true;
         _connecting = false;
         _connectionError = null;
         _connectionStatusTimer?.cancel();
-        addLog('Connected to Capital.com', level: 'TRADE');
+        if (!_connectedLogged) {
+          _connectedLogged = true;
+          addLog('Connected to Capital.com', level: 'TRADE');
+        }
+        await _fetchState();
         notifyListeners();
       } else if (error != null) {
         _connecting = false;
         _botRunning = false;
+        _waitingForFundsLogged = false;
+        _connectedLogged = false;
         final err = error.toString().trim();
         final message =
             err.isNotEmpty && !err.toLowerCase().contains('connection failed')
@@ -482,18 +495,24 @@ class BotProvider extends ChangeNotifier {
         await _fetchState();
         await _fetchLogs();
         notifyListeners();
-      } else if (status['connecting'] != true && !_botRunning) {
-        _connecting = false;
-        _connectionStatusTimer?.cancel();
-        await _fetchState();
-        final err = (_state?.state == 'STOPPED')
-            ? 'Bot could not start. Please try again.'
-            : null;
-        if (err != null) {
-          _connectionError = err;
-          addLog(err, level: 'ERROR');
-        }
+      } else if (connecting) {
+        _botRunning = true;
+        _connecting = true;
         notifyListeners();
+      } else {
+        await _fetchState();
+        if (!_botRunning) {
+          _connecting = false;
+          _connectionStatusTimer?.cancel();
+          final err = (_state?.state == 'STOPPED')
+              ? 'Bot could not start. Please try again.'
+              : null;
+          if (err != null) {
+            _connectionError = err;
+            addLog(err, level: 'ERROR');
+          }
+          notifyListeners();
+        }
       }
     } catch (e) {
       debugPrint('_pollConnectionStatus error: $e');
@@ -785,19 +804,18 @@ class BotProvider extends ChangeNotifier {
       final botData = stateData['bot'];
       final running = stateData['running'] == true;
       final error = botData is Map ? (botData['error']?.toString() ?? '') : '';
-      final stateName =
-          botData is Map ? (botData['state']?.toString().toUpperCase() ?? '') : '';
+      final stateName = botData is Map
+          ? (botData['state']?.toString().toUpperCase() ?? '')
+          : '';
       final hasActiveState = running ||
           stateName == 'CONNECTING' ||
           stateName == 'WAITING_FOR_FUNDS' ||
-          stateName == 'IDLE' && (botData is Map && botData['last_heartbeat'] != null);
-      _botRunning = running;
-      if (running) {
+          stateName == 'IDLE' &&
+              (botData is Map && botData['last_heartbeat'] != null);
+      _botRunning = _connecting || hasActiveState;
+      if (hasActiveState) {
         _startProgress = null;
-      } else if (stateName == 'WAITING_FOR_FUNDS') {
-        _startProgress = null;
-        _connectionError = error.isNotEmpty ? error : null;
-      } else if (error.isNotEmpty && !hasActiveState) {
+      } else if (error.isNotEmpty) {
         _startProgress = null;
         _connectionError = error;
       }
@@ -861,6 +879,9 @@ class BotProvider extends ChangeNotifier {
   Future<void> _fetchSubscription() async {
     try {
       _subscription = await _get('/api/device/subscription');
+      if (_accountDemo != null) {
+        _subscription = {..._subscription, 'demo': _accountDemo!};
+      }
       // If account is demo, never keep stale trial-blocking state.
       if (isDemo) {
         _subscription = {
@@ -1291,6 +1312,8 @@ class BotProvider extends ChangeNotifier {
         _botRunning = true;
         _subscriptionBlocked = false;
         _connecting = true;
+        _waitingForFundsLogged = false;
+        _connectedLogged = false;
         _startProgress = 'Starting bot...';
         addLog('Bot start requested.', level: 'TRADE');
         await _device.markBotStarted();
@@ -1349,6 +1372,8 @@ class BotProvider extends ChangeNotifier {
     _connecting = false;
     _connectionError = null;
     _startProgress = null;
+    _waitingForFundsLogged = false;
+    _connectedLogged = false;
     try {
       await _post('/api/device/bot/stop', {});
       _botRunning = false;
@@ -2091,7 +2116,12 @@ class BotProvider extends ChangeNotifier {
       _lastTradeCursor = prefs.getString(_cacheKey('trade_cursor'));
       final subRaw = prefs.getString(_cacheKey('subscription'));
       if (subRaw != null) {
-        _subscription = Map<String, dynamic>.from(jsonDecode(subRaw));
+        final cachedSub = Map<String, dynamic>.from(jsonDecode(subRaw));
+        if (_accountDemo != null && cachedSub['demo'] != _accountDemo) {
+          _subscription = {'demo': _accountDemo};
+        } else {
+          _subscription = cachedSub;
+        }
       }
       final notesRaw = prefs.getString(_cacheKey('notifications'));
       if (notesRaw != null) {
