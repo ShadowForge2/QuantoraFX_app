@@ -17,7 +17,7 @@ class PerformanceScreen extends StatefulWidget {
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
   bool _isYearlyView = true;
-  String _period = 'all';
+  String _period = '24h';
 
   static const _periods = [
     ('24h', '24H'),
