@@ -105,12 +105,15 @@ class _SettingsScreenState extends State<SettingsScreen>
       final currentEmail =
           context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ??
               '';
+      final preferredId = currentEmail.isNotEmpty
+          ? currentEmail
+          : (_savedIdentifier ?? '').trim().toLowerCase();
       Map<String, dynamic>? acct;
       if (accts.isNotEmpty) {
-        if (currentEmail.isNotEmpty) {
+        if (preferredId.isNotEmpty) {
           for (final a in accts) {
             final id = (a['identifier'] ?? '').toString().trim().toLowerCase();
-            if (id == currentEmail) {
+            if (id == preferredId) {
               acct = a;
               break;
             }
@@ -127,6 +130,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _hasSavedCredentials = false;
         _savedApiKey = null;
         _savedIdentifier = null;
+        _isDemo = true;
         _isEditing = false;
       }
       _checkedAccounts = true;
@@ -804,16 +808,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (_hasSavedCredentials) {
       setState(() => _switchingMode = true);
       final bp = context.read<BotProvider>();
-      final error = await bp.switchMode(isDemo);
+      final error = await bp.switchMode(
+        isDemo,
+        identifier: _savedIdentifier ?? _identifierCtrl.text,
+      );
       if (!mounted) return;
       setState(() => _switchingMode = false);
       if (error == null) {
-        _isDemo = isDemo;
         _apiKeyCtrl.clear();
         _identifierCtrl.clear();
         _passwordCtrl.clear();
         await _loadSavedAccounts(force: true);
         if (!mounted) return;
+        _isDemo = isDemo;
+        setState(() {});
         _snack(isDemo
             ? 'Demo account active. Fresh demo data loaded.'
             : 'Live account active. Fresh live data loaded.');
@@ -821,8 +829,19 @@ class _SettingsScreenState extends State<SettingsScreen>
         try {
           final accts =
               await context.read<BotProvider>().getAccounts(force: true);
-          if (mounted && accts.isNotEmpty) {
-            _isDemo = accts.first['demo'] == true;
+          final preferredId = (_savedIdentifier ?? '').trim().toLowerCase();
+          Map<String, dynamic>? acct;
+          for (final a in accts) {
+            final id = (a['identifier'] ?? '').toString().trim().toLowerCase();
+            if (id == preferredId) {
+              acct = a;
+              break;
+            }
+          }
+          if (mounted) {
+            _isDemo =
+                (acct ?? (accts.isNotEmpty ? accts.first : null))?['demo'] ==
+                    true;
           }
         } catch (_) {}
         if (mounted) _snack(error);

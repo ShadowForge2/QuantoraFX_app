@@ -1820,9 +1820,13 @@ class BotProvider extends ChangeNotifier {
     return false;
   }
 
-  Future<String?> switchMode(bool demo) async {
+  Future<String?> switchMode(bool demo, {String? identifier}) async {
     try {
-      final data = await _post('/api/device/account/mode', {'demo': demo});
+      final data = await _post('/api/device/account/mode', {
+        'demo': demo,
+        if (identifier != null && identifier.trim().isNotEmpty)
+          'identifier': identifier.trim().toLowerCase(),
+      });
       if (data['success'] == true) {
         await _clearDeviceCache();
         _resetBotDataCache();
@@ -1854,6 +1858,7 @@ class BotProvider extends ChangeNotifier {
           safeRefresh('email_prefs', _fetchEmailPrefs),
         ]);
         _syncOpenTradesToRecent();
+        _accountDemo = demo;
         _cacheState();
         addLog(
           demo
