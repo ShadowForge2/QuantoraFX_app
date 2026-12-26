@@ -366,7 +366,7 @@ class BotProvider extends ChangeNotifier {
         }
         final r = await pending.timeout(timeout);
         if (_retryableStatus(r.statusCode)) {
-          lastError = Exception('$method $path: ${r.statusCode}');
+          lastError = Exception('$method $path: ${r.statusCode} ${r.body}');
           _deprioritizeUrl(url);
           debugPrint(
               '_request $method $path via $url returned ${r.statusCode}');
@@ -1208,8 +1208,9 @@ class BotProvider extends ChangeNotifier {
       }
       if (accts.isEmpty) {
         _startProgress = null;
-        addLog('No account configured. Please add credentials first.',
-            level: 'WARNING');
+        _connectionError =
+            'No account configured. Please add credentials first.';
+        addLog(_connectionError!, level: 'WARNING');
         notifyListeners();
         return false;
       }
@@ -1238,7 +1239,17 @@ class BotProvider extends ChangeNotifier {
       }
       _startProgress = 'Connecting to Capital.com...';
       notifyListeners();
-      final result = await _startBotRequest();
+      var result = await _startBotRequest();
+      if (result['status'] == 'error' &&
+          _device.hasTradingEmail &&
+          ((result['error'] ?? '')
+              .toString()
+              .toLowerCase()
+              .contains('no account'))) {
+        await restoreAccountByEmail(_device.tradingEmail!.trim().toLowerCase());
+        await getAccounts(force: true);
+        result = await _startBotRequest();
+      }
       if (result['status'] == 'started') {
         _botRunning = true;
         _subscriptionBlocked = false;
@@ -1273,7 +1284,7 @@ class BotProvider extends ChangeNotifier {
       return false;
     } catch (e) {
       _startProgress = null;
-      final message = _failureMessage(_botConnectionErrorMessage);
+      final message = _friendlyError(e, _botConnectionErrorMessage);
       _connectionError = message;
       addLog(message, level: 'ERROR');
       notifyListeners();
