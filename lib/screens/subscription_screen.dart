@@ -92,7 +92,9 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                             ? 'Demo accounts are free and unlimited. No trial or fees apply.'
                             : bp.subscription['subscribed'] == true
                                 ? 'Your subscription is active. No fees due at this time.'
-                                : 'You are on trial. No fees due yet.',
+                                : bp.trialActive
+                                    ? 'You are on trial. No fees due yet.'
+                                    : 'No fees due at this time.',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                             color: Colors.grey.shade600, fontSize: 13),
@@ -244,7 +246,13 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                   'Trial',
                   bp.isDemo
                       ? 'N/A (Demo)'
-                      : (bp.trialActive ? 'Active' : 'Expired')),
+                      : bp.trialActive
+                          ? 'Active'
+                          : bp.subscription['subscribed'] == true
+                              ? 'N/A (Subscribed)'
+                              : bp.subscription['is_new'] == true
+                                  ? 'Not Started'
+                                  : 'Expired'),
               _statItem(
                   'Subscribed',
                   bp.isDemo

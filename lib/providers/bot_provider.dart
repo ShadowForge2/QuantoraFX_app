@@ -150,10 +150,14 @@ class BotProvider extends ChangeNotifier {
       List<Map<String, dynamic>>.from(_subscription['monthly_periods'] ?? []);
   bool get hasNoAccounts =>
       _subscription['error'] != null || _subscription['is_new'] == true;
-  bool get subscriptionKnown =>
-      _subscription.isNotEmpty &&
-      (_subscription.containsKey('can_trade') ||
-          _subscription.containsKey('demo'));
+  bool get subscriptionKnown => _subscription.containsKey('can_trade');
+  bool _isBenignStopError(String err) {
+    final lower = err.toLowerCase().trim();
+    return lower.contains('stopped by user') ||
+        lower == 'bot stopped' ||
+        lower == 'stopped';
+  }
+
   bool get subscriptionBlocked => _subscriptionBlocked;
   bool get navigateToSubscription => _navigateToSubscription;
   List<NotificationItem> get notifications => _notifications;
@@ -484,17 +488,23 @@ class BotProvider extends ChangeNotifier {
         _botRunning = false;
         _waitingForFundsLogged = false;
         _connectedLogged = false;
-        final err = error.toString().trim();
-        final message =
-            err.isNotEmpty && !err.toLowerCase().contains('connection failed')
-                ? err
-                : _failureMessage(_botConnectionErrorMessage);
-        _connectionError = message;
         _connectionStatusTimer?.cancel();
-        addLog(message, level: 'ERROR');
-        await _fetchState();
-        await _fetchLogs();
-        notifyListeners();
+        final err = error.toString().trim();
+        if (_isBenignStopError(err)) {
+          _connectionError = null;
+          await _fetchState();
+          notifyListeners();
+        } else {
+          final message =
+              err.isNotEmpty && !err.toLowerCase().contains('connection failed')
+                  ? err
+                  : _failureMessage(_botConnectionErrorMessage);
+          _connectionError = message;
+          addLog(message, level: 'ERROR');
+          await _fetchState();
+          await _fetchLogs();
+          notifyListeners();
+        }
       } else if (connecting) {
         _botRunning = true;
         _connecting = true;
@@ -815,9 +825,12 @@ class BotProvider extends ChangeNotifier {
       _botRunning = _connecting || hasActiveState;
       if (hasActiveState) {
         _startProgress = null;
-      } else if (error.isNotEmpty) {
+      } else if (error.isNotEmpty && !_isBenignStopError(error)) {
         _startProgress = null;
         _connectionError = error;
+      } else {
+        _startProgress = null;
+        _connectionError = null;
       }
       _syncOpenTradesToRecent();
     } catch (e) {
@@ -883,16 +896,23 @@ class BotProvider extends ChangeNotifier {
         _subscription = {..._subscription, 'demo': _accountDemo!};
       }
       // If account is demo, never keep stale trial-blocking state.
-      if (isDemo) {
+      if (isDemo ||
+          ((_subscription['unpaid_fees'] ?? 0).toDouble() <= 0 &&
+              (_subscription['due_amount'] ?? 0).toDouble() <= 0)) {
         _subscription = {
           ..._subscription,
-          'demo': true,
           'can_trade': true,
-          'trial_active': false,
-          'unpaid_fees': 0.0,
-          'current_month_fee': 0.0,
-          'due_amount': 0.0,
         };
+        if (isDemo) {
+          _subscription = {
+            ..._subscription,
+            'demo': true,
+            'trial_active': false,
+            'unpaid_fees': 0.0,
+            'current_month_fee': 0.0,
+            'due_amount': 0.0,
+          };
+        }
         _subscriptionBlocked = false;
       }
     } catch (e) {
@@ -1194,7 +1214,8 @@ class BotProvider extends ChangeNotifier {
     final knownLiveBlocked = _accountDemo == false &&
         subscriptionKnown &&
         (_subscription['demo'] == false) &&
-        (_subscription['can_trade'] == false);
+        (_subscription['can_trade'] == false) &&
+        (unpaidFees > 0 || dueAmount > 0);
     if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
       _subscriptionBlocked = true;
       addLog('Your free trial has ended. Please subscribe to continue trading.',
@@ -1272,6 +1293,7 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+      await _fetchSubscription();
       final demo = accts.isNotEmpty && accts.first['demo'] == true;
       if (demo) {
         // Demo is always free/unlimited; seed local state to avoid stale-block races.
@@ -1286,7 +1308,9 @@ class BotProvider extends ChangeNotifier {
           'due_amount': 0.0,
         };
         _subscriptionBlocked = false;
-      } else if (subscriptionKnown && !canTrade) {
+      } else if (subscriptionKnown &&
+          !canTrade &&
+          (unpaidFees > 0 || dueAmount > 0)) {
         _startProgress = null;
         _subscriptionBlocked = true;
         addLog('Please subscribe to continue using the service.',
@@ -2041,10 +2065,7 @@ class BotProvider extends ChangeNotifier {
       if (_lastTradeCursor != null && _lastTradeCursor!.isNotEmpty) {
         await prefs.setString(_cacheKey('trade_cursor'), _lastTradeCursor!);
       }
-      if (_subscription.isNotEmpty) {
-        await prefs.setString(
-            _cacheKey('subscription'), jsonEncode(_subscription));
-      }
+      await prefs.remove(_cacheKey('subscription'));
       if (_lastNotificationsRaw.isNotEmpty) {
         await prefs.setString(
             _cacheKey('notifications'), jsonEncode(_lastNotificationsRaw));
@@ -2114,15 +2135,7 @@ class BotProvider extends ChangeNotifier {
             .toList();
       }
       _lastTradeCursor = prefs.getString(_cacheKey('trade_cursor'));
-      final subRaw = prefs.getString(_cacheKey('subscription'));
-      if (subRaw != null) {
-        final cachedSub = Map<String, dynamic>.from(jsonDecode(subRaw));
-        if (_accountDemo != null && cachedSub['demo'] != _accountDemo) {
-          _subscription = {'demo': _accountDemo};
-        } else {
-          _subscription = cachedSub;
-        }
-      }
+      await prefs.remove(_cacheKey('subscription'));
       final notesRaw = prefs.getString(_cacheKey('notifications'));
       if (notesRaw != null) {
         _lastNotificationsRaw = jsonDecode(notesRaw) as List;
