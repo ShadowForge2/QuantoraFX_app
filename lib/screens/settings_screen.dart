@@ -808,17 +808,24 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!mounted) return;
       setState(() => _switchingMode = false);
       if (error == null) {
-        setState(() {
-          _isDemo = isDemo;
-          _apiKeyCtrl.clear();
-          _identifierCtrl.clear();
-          _passwordCtrl.clear();
-        });
+        _isDemo = isDemo;
+        _apiKeyCtrl.clear();
+        _identifierCtrl.clear();
+        _passwordCtrl.clear();
+        await _loadSavedAccounts(force: true);
+        if (!mounted) return;
         _snack(isDemo
             ? 'Demo account active. Fresh demo data loaded.'
             : 'Live account active. Fresh live data loaded.');
       } else {
-        _snack(error);
+        try {
+          final accts =
+              await context.read<BotProvider>().getAccounts(force: true);
+          if (mounted && accts.isNotEmpty) {
+            _isDemo = accts.first['demo'] == true;
+          }
+        } catch (_) {}
+        if (mounted) _snack(error);
       }
       return;
     }

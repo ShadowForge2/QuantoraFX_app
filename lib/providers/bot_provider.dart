@@ -1831,15 +1831,27 @@ class BotProvider extends ChangeNotifier {
           await prefs.setString(_modePrefKey, demo ? 'demo' : 'live');
         } catch (_) {}
         _accountDemo = demo;
+        Future<void> safeRefresh(
+            String label, Future<void> Function() fn) async {
+          try {
+            await fn();
+          } catch (e) {
+            debugPrint('switchMode $label failed: $e');
+          }
+        }
+
         await Future.wait([
-          getAccounts(force: true),
-          _fetchState(),
-          _fetchLogs(),
-          _fetchTrades(),
-          _fetchPerformance(),
-          _fetchPerformance(period: '24h'),
-          _fetchSubscription(),
-          _fetchEmailPrefs(),
+          getAccounts(force: true)
+              .then((_) {})
+              .catchError((e) => debugPrint('switchMode accounts failed: $e')),
+          safeRefresh('state', _fetchState),
+          safeRefresh('logs', _fetchLogs),
+          safeRefresh('trades', _fetchTrades),
+          safeRefresh('performance', () => _fetchPerformance()),
+          safeRefresh(
+              'performance_24h', () => _fetchPerformance(period: '24h')),
+          safeRefresh('subscription', _fetchSubscription),
+          safeRefresh('email_prefs', _fetchEmailPrefs),
         ]);
         _syncOpenTradesToRecent();
         _cacheState();
