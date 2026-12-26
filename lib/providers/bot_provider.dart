@@ -470,6 +470,7 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
       } else if (error != null) {
         _connecting = false;
+        _botRunning = false;
         final err = error.toString().trim();
         final message =
             err.isNotEmpty && !err.toLowerCase().contains('connection failed')
@@ -478,6 +479,8 @@ class BotProvider extends ChangeNotifier {
         _connectionError = message;
         _connectionStatusTimer?.cancel();
         addLog(message, level: 'ERROR');
+        await _fetchState();
+        await _fetchLogs();
         notifyListeners();
       } else if (status['connecting'] != true && !_botRunning) {
         _connecting = false;
@@ -779,7 +782,25 @@ class BotProvider extends ChangeNotifier {
       final stateData = await _get('/api/device/bot/state');
       _lastStateRaw = stateData;
       _state = BotState.fromApiResponse(stateData);
-      _botRunning = stateData['running'] == true;
+      final botData = stateData['bot'];
+      final running = stateData['running'] == true;
+      final error = botData is Map ? (botData['error']?.toString() ?? '') : '';
+      final stateName =
+          botData is Map ? (botData['state']?.toString().toUpperCase() ?? '') : '';
+      final hasActiveState = running ||
+          stateName == 'CONNECTING' ||
+          stateName == 'WAITING_FOR_FUNDS' ||
+          stateName == 'IDLE' && (botData is Map && botData['last_heartbeat'] != null);
+      _botRunning = running;
+      if (running) {
+        _startProgress = null;
+      } else if (stateName == 'WAITING_FOR_FUNDS') {
+        _startProgress = null;
+        _connectionError = error.isNotEmpty ? error : null;
+      } else if (error.isNotEmpty && !hasActiveState) {
+        _startProgress = null;
+        _connectionError = error;
+      }
       _syncOpenTradesToRecent();
     } catch (e) {
       debugPrint('_fetchState failed: $e');
@@ -1275,7 +1296,8 @@ class BotProvider extends ChangeNotifier {
         await _device.markBotStarted();
         _startConnectionPolling(
             interval: const Duration(seconds: 3), maxPolls: 40);
-        _startProgress = null;
+        await _fetchState();
+        await _pollConnectionStatus();
         notifyListeners();
         return true;
       }
@@ -1782,8 +1804,8 @@ class BotProvider extends ChangeNotifier {
         return null;
       }
     } catch (e) {
-      return _failureMessage(
-          'Account mode could not be changed. Please try again.');
+      return _friendlyError(
+          e, 'Account mode could not be changed. Please try again.');
     }
     return 'Account mode could not be changed. Please try again.';
   }
