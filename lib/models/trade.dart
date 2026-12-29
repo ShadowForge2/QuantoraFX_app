@@ -15,6 +15,7 @@ class Trade {
   final String exitReason;
   final double balance;
   final String symbol;
+  final bool estimated;
 
   Trade({
     required this.id,
@@ -31,6 +32,7 @@ class Trade {
     this.exitReason = '',
     required this.balance,
     this.symbol = '',
+    this.estimated = false,
   });
 
   bool get isWin => pnl > 0;
@@ -48,23 +50,38 @@ class Trade {
       exitTime != null ? exitTime!.difference(entryTime).inMinutes ~/ 5 : 0;
 
   factory Trade.fromJson(Map<String, dynamic> json) {
-    DateTime? parseTime(String? val) => parseUtcTime(val);
+    String? strOrNull(dynamic v) {
+      if (v == null) return null;
+      final s = v.toString().trim();
+      return s.isEmpty ? null : s;
+    }
+
+    final exitTime =
+        parseUtcTime(strOrNull(json['exit_time']) ?? strOrNull(json['closed_at']));
+    final curRaw = json['current_price'] ?? json['price_current'];
+    final exitRaw = json['exit_price'] ?? json['price_close'];
 
     return Trade(
-      id: json['id']?.toString() ?? json['ticket']?.toString() ?? '',
-      entryTime: parseTime(json['entry_time']) ?? DateTime.utc(1970),
-      exitTime: parseTime(json['exit_time']),
-      direction: json['direction'] ?? 'BUY',
-      entryPrice: (json['entry_price'] ?? 0).toDouble(),
-      currentPrice: json['current_price']?.toDouble(),
-      exitPrice: json['exit_price']?.toDouble(),
-      pnl: (json['pnl'] ?? 0).toDouble(),
-      lot: (json['lot'] ?? 0).toDouble(),
-      numTrades: json['num_trades'] ?? 1,
-      score: (json['score'] ?? json['entry_score'] ?? 0).toDouble(),
-      exitReason: json['exit_reason'] ?? '',
-      balance: (json['balance'] ?? 0).toDouble(),
-      symbol: json['symbol'] ?? '',
+      id: (json['ticket'] ?? json['id'] ?? '').toString(),
+      entryTime: parseUtcTime(
+              strOrNull(json['entry_time']) ?? strOrNull(json['opened_at'])) ??
+          DateTime.utc(1970),
+      exitTime: exitTime,
+      direction:
+          (json['direction'] ?? json['type'] ?? 'BUY').toString().toUpperCase(),
+      entryPrice: toDoubleSafe(json['entry_price'] ?? json['price_open']),
+      currentPrice: curRaw != null ? toDoubleSafe(curRaw) : null,
+      exitPrice: exitTime != null && exitRaw != null
+          ? toDoubleSafe(exitRaw)
+          : null,
+      pnl: toDoubleSafe(json['pnl'] ?? json['profit']),
+      lot: toDoubleSafe(json['lot'] ?? json['volume']),
+      numTrades: toIntSafe(json['num_trades'], 1),
+      score: toDoubleSafe(json['score'] ?? json['entry_score']),
+      exitReason: (json['exit_reason'] ?? '').toString(),
+      balance: toDoubleSafe(json['balance']),
+      symbol: (json['symbol'] ?? '').toString(),
+      estimated: json['estimated'] == true,
     );
   }
 }

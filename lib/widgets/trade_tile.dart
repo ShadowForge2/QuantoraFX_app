@@ -78,7 +78,7 @@ class TradeTile extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '\$${trade.pnl.toStringAsFixed(2)}',
+                  '${trade.estimated ? '~' : ''}\$${trade.pnl.toStringAsFixed(2)}',
                   style: TextStyle(
                       color: pnlColor,
                       fontWeight: FontWeight.bold,

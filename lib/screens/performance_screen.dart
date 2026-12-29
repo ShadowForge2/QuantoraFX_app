@@ -17,12 +17,13 @@ class PerformanceScreen extends StatefulWidget {
 
 class _PerformanceScreenState extends State<PerformanceScreen> {
   bool _isYearlyView = true;
-  String _period = '24h';
+  String _period = 'all';
 
   static const _periods = [
+    ('today', 'TODAY'),
     ('24h', '24H'),
     ('7d', '7D'),
-    ('30d', '1 MONTH'),
+    ('30d', '30D'),
     ('all', 'ALL'),
   ];
 
@@ -42,11 +43,13 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
   List<EquityPoint> _filteredCurve(List<EquityPoint> points) {
     if (_period == 'all' || points.isEmpty) return points;
     final now = DateTime.now();
-    final from = _period == '24h'
-        ? now.subtract(const Duration(hours: 24))
-        : _period == '7d'
-            ? now.subtract(const Duration(days: 7))
-            : now.subtract(const Duration(days: 30));
+    final from = _period == 'today'
+        ? DateTime(now.year, now.month, now.day)
+        : _period == '24h'
+            ? now.subtract(const Duration(hours: 24))
+            : _period == '7d'
+                ? now.subtract(const Duration(days: 7))
+                : now.subtract(const Duration(days: 30));
     final filtered = points.where((e) => !e.time.isBefore(from)).toList();
     return filtered.isEmpty ? [points.last] : filtered;
   }
@@ -75,7 +78,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         }
 
         final perf = bp.periodPerformance(_period) ?? bp.performance;
-        final curve = _filteredCurve(bp.equityCurve);
+        final curve = _filteredCurve(bp.equityCurveForPeriod(_period));
         if (perf == null) {
           return Center(
             child: Column(
@@ -95,7 +98,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         }
 
         return RefreshIndicator(
-          onRefresh: () async => bp.refresh(),
+          onRefresh: () async => bp.fetchPeriodPerformance(_period),
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -399,7 +402,10 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
   }
 
   Widget _totalRow(Performance p) {
-    final totalPnl = p.monthly.fold(0.0, (sum, m) => sum + m.pnl);
+    final totalPnl = p.netPnl;
+    final label = _period == 'all'
+        ? 'TOTAL PERFORMANCE'
+        : '${_period.toUpperCase()} PERFORMANCE';
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -410,9 +416,9 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
       ),
       child: Row(
         children: [
-          const Text(
-            'TOTAL PERFORMANCE',
-            style: TextStyle(
+          Text(
+            label,
+            style: const TextStyle(
                 color: kGold,
                 fontWeight: FontWeight.w900,
                 fontSize: 12,

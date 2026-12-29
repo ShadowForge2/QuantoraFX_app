@@ -29,6 +29,7 @@ class BotProvider extends ChangeNotifier {
   Performance? _performance;
   Performance? _dayPerformance;
   final Map<String, Performance> _periodPerformance = {};
+  final Map<String, List<EquityPoint>> _periodCurves = {};
   BotConfig _config = BotConfig();
   List<EquityPoint> _equityCurve = [];
   List<EquityPoint> _yearlyCurve = [];
@@ -56,8 +57,6 @@ class BotProvider extends ChangeNotifier {
   String? _accountNotice;
   String? _startProgress;
   Timer? _connectionStatusTimer;
-  bool _waitingForFundsLogged = false;
-  bool _connectedLogged = false;
 
   List<NotificationItem> _notifications = [];
   int _unreadCount = 0;
@@ -76,7 +75,6 @@ class BotProvider extends ChangeNotifier {
 
   Future<void>? _fetchAllInFlight;
   bool _initialDataLoadedThisSession = false;
-  bool _autoRestoreAttempted = false;
   bool _loadingOlderTrades = false;
   bool _hasMoreTrades = true;
 
@@ -88,7 +86,7 @@ class BotProvider extends ChangeNotifier {
   static const _cachePrefix = 'bp_cache_';
 
   static const _botConnectionErrorMessage =
-      'Could not start the bot. Please try again.';
+      'Bot connection issue. Check your credentials and try again.';
   static const _accountSaveErrorMessage =
       'Account could not be saved. Please try again.';
   static const _botStopErrorMessage =
@@ -118,6 +116,9 @@ class BotProvider extends ChangeNotifier {
   List<Trade> get recentTrades => _recentTrades;
   Performance? get performance => _performance;
   Performance? get dayPerformance => _dayPerformance;
+  Performance? get todayPerformance => _periodPerformance['today'];
+  List<EquityPoint> equityCurveForPeriod(String period) =>
+      _periodCurves[period] ?? _equityCurve;
   bool get loadingOlderTrades => _loadingOlderTrades;
   bool get hasMoreTrades => _hasMoreTrades;
   Performance? periodPerformance(String period) {
@@ -137,7 +138,7 @@ class BotProvider extends ChangeNotifier {
   bool get botRunning => _botRunning;
   Map<String, dynamic> get subscription => _subscription;
   bool get canTrade => _subscription['can_trade'] == true;
-  bool get isDemo => _accountDemo ?? (_subscription['demo'] == true);
+  bool get isDemo => _subscription['demo'] == true;
   bool get trialActive => _subscription['trial_active'] == true;
   int get daysRemaining => _subscription['days_remaining'] ?? 0;
   double get dueAmount => (_subscription['due_amount'] ?? 0).toDouble();
@@ -150,14 +151,10 @@ class BotProvider extends ChangeNotifier {
       List<Map<String, dynamic>>.from(_subscription['monthly_periods'] ?? []);
   bool get hasNoAccounts =>
       _subscription['error'] != null || _subscription['is_new'] == true;
-  bool get subscriptionKnown => _subscription.containsKey('can_trade');
-  bool _isBenignStopError(String err) {
-    final lower = err.toLowerCase().trim();
-    return lower.contains('stopped by user') ||
-        lower == 'bot stopped' ||
-        lower == 'stopped';
-  }
-
+  bool get subscriptionKnown =>
+      _subscription.isNotEmpty &&
+      (_subscription.containsKey('can_trade') ||
+          _subscription.containsKey('demo'));
   bool get subscriptionBlocked => _subscriptionBlocked;
   bool get navigateToSubscription => _navigateToSubscription;
   List<NotificationItem> get notifications => _notifications;
@@ -372,7 +369,7 @@ class BotProvider extends ChangeNotifier {
         }
         final r = await pending.timeout(timeout);
         if (_retryableStatus(r.statusCode)) {
-          lastError = Exception('$method $path: ${r.statusCode} ${r.body}');
+          lastError = Exception('$method $path: ${r.statusCode}');
           _deprioritizeUrl(url);
           debugPrint(
               '_request $method $path via $url returned ${r.statusCode}');
@@ -452,77 +449,20 @@ class BotProvider extends ChangeNotifier {
     try {
       final status = await _fetchConnectionStatus();
       final connected = status['connected'] == true;
-      final waiting = status['waiting_for_funds'] == true;
-      final connecting = status['connecting'] == true;
       final error = status['error'] as String?;
-      if (waiting) {
-        _botRunning = true;
-        _connecting = false;
-        _connectionError = null;
-        if (!_waitingForFundsLogged) {
-          _waitingForFundsLogged = true;
-          final bal = (status['balance'] as num?)?.toDouble() ?? 0;
-          final min = (status['min_balance'] as num?)?.toDouble() ?? 10;
-          addLog(
-            'Insufficient funds, please top up your account to continue trading. '
-            'Low balance (\$${bal.toStringAsFixed(2)}) — waiting for deposit. '
-            'Minimum \$${min.toStringAsFixed(2)} required to start trading.',
-            level: 'WARNING',
-          );
-        }
-        await _fetchState();
-        notifyListeners();
-      } else if (connected) {
-        _botRunning = true;
+      if (connected) {
         _connecting = false;
         _connectionError = null;
         _connectionStatusTimer?.cancel();
-        if (!_connectedLogged) {
-          _connectedLogged = true;
-          addLog('Connected to Capital.com', level: 'TRADE');
-        }
-        await _fetchState();
+        addLog('Connected to Capital.com', level: 'TRADE');
         notifyListeners();
       } else if (error != null) {
         _connecting = false;
-        _botRunning = false;
-        _waitingForFundsLogged = false;
-        _connectedLogged = false;
+        final message = _failureMessage(_botConnectionErrorMessage);
+        _connectionError = message;
         _connectionStatusTimer?.cancel();
-        final err = error.toString().trim();
-        if (_isBenignStopError(err)) {
-          _connectionError = null;
-          await _fetchState();
-          notifyListeners();
-        } else {
-          final message =
-              err.isNotEmpty && !err.toLowerCase().contains('connection failed')
-                  ? err
-                  : _failureMessage(_botConnectionErrorMessage);
-          _connectionError = message;
-          addLog(message, level: 'ERROR');
-          await _fetchState();
-          await _fetchLogs();
-          notifyListeners();
-        }
-      } else if (connecting) {
-        _botRunning = true;
-        _connecting = true;
+        addLog(message, level: 'ERROR');
         notifyListeners();
-      } else {
-        await _fetchState();
-        if (!_botRunning) {
-          _connecting = false;
-          _connectionStatusTimer?.cancel();
-          final err = (_state?.state == 'STOPPED')
-              ? 'Bot could not start. Please try again.'
-              : null;
-          if (err != null) {
-            _connectionError = err;
-            addLog(err, level: 'ERROR');
-          }
-          notifyListeners();
-        }
       }
     } catch (e) {
       debugPrint('_pollConnectionStatus error: $e');
@@ -569,7 +509,7 @@ class BotProvider extends ChangeNotifier {
       notifyListeners();
 
       _timer?.cancel();
-      _timer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _timer = Timer.periodic(const Duration(seconds: 2), (_) {
         _tickLive().catchError((e) {
           debugPrint('_tickLive unhandled: $e');
         });
@@ -696,15 +636,7 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<void> _fetchAllNow() async {
-    var accounts = await getAccounts();
-    if (accounts.isEmpty && !_autoRestoreAttempted && _device.hasTradingEmail) {
-      _autoRestoreAttempted = true;
-      final email = _device.tradingEmail!.trim().toLowerCase();
-      final restored = await restoreAccountByEmail(email);
-      if (restored) return;
-      accounts = await getAccounts(force: true);
-    }
-    await _syncAccountMode(accounts);
+    final accountsFuture = getAccounts();
     await _fetchState();
     _syncOpenTradesToRecent();
     _loading = false;
@@ -714,15 +646,18 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
 
     await Future.wait([
+      accountsFuture,
       _fetchSubscription(),
       _fetchPerformance(),
       _fetchPerformance(period: '24h'),
+      _fetchPerformance(period: 'today'),
+      _fetchPeriodCurve('today'),
       _fetchEquityCurvePeriod('all', (raw, points) {
         _lastEquityRaw = raw;
         _equityCurve = points;
       }),
       _fetchEmailPrefs(),
-      _fetchTrades(),
+      _fetchTrades(incremental: false),
     ]);
     _syncOpenTradesToRecent();
     _cacheState();
@@ -806,36 +741,17 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _fetchState() async {
+  Future<bool> _fetchState() async {
     try {
       final stateData = await _get('/api/device/bot/state');
       _lastStateRaw = stateData;
       _state = BotState.fromApiResponse(stateData);
-      final botData = stateData['bot'];
-      final running = stateData['running'] == true;
-      final error = botData is Map ? (botData['error']?.toString() ?? '') : '';
-      final stateName = botData is Map
-          ? (botData['state']?.toString().toUpperCase() ?? '')
-          : '';
-      final hasActiveState = running ||
-          stateName == 'CONNECTING' ||
-          stateName == 'WAITING_FOR_FUNDS' ||
-          stateName == 'IDLE' &&
-              (botData is Map && botData['last_heartbeat'] != null);
-      _botRunning = _connecting || hasActiveState;
-      if (hasActiveState) {
-        _startProgress = null;
-      } else if (error.isNotEmpty && !_isBenignStopError(error)) {
-        _startProgress = null;
-        _connectionError = error;
-      } else {
-        _startProgress = null;
-        _connectionError = null;
-      }
-      _syncOpenTradesToRecent();
+      _botRunning = stateData['running'] == true;
+      return _syncOpenTradesToRecent();
     } catch (e) {
       debugPrint('_fetchState failed: $e');
       _state ??= _defaultState();
+      return false;
     }
   }
 
@@ -892,27 +808,17 @@ class BotProvider extends ChangeNotifier {
   Future<void> _fetchSubscription() async {
     try {
       _subscription = await _get('/api/device/subscription');
-      if (_accountDemo != null) {
-        _subscription = {..._subscription, 'demo': _accountDemo!};
-      }
       // If account is demo, never keep stale trial-blocking state.
-      if (isDemo ||
-          ((_subscription['unpaid_fees'] ?? 0).toDouble() <= 0 &&
-              (_subscription['due_amount'] ?? 0).toDouble() <= 0)) {
+      if (isDemo) {
         _subscription = {
           ..._subscription,
+          'demo': true,
           'can_trade': true,
+          'trial_active': false,
+          'unpaid_fees': 0.0,
+          'current_month_fee': 0.0,
+          'due_amount': 0.0,
         };
-        if (isDemo) {
-          _subscription = {
-            ..._subscription,
-            'demo': true,
-            'trial_active': false,
-            'unpaid_fees': 0.0,
-            'current_month_fee': 0.0,
-            'due_amount': 0.0,
-          };
-        }
         _subscriptionBlocked = false;
       }
     } catch (e) {
@@ -947,40 +853,158 @@ class BotProvider extends ChangeNotifier {
   }
 
   Future<Performance?> fetchPeriodPerformance(String period) async {
-    await _fetchPerformance(period: period);
+    await Future.wait([
+      _fetchPerformance(period: period),
+      _fetchPeriodCurve(period),
+    ]);
     notifyListeners();
     return periodPerformance(period);
   }
 
-  String _tradeKey(Map<String, dynamic> t) =>
-      '${t['ticket']}|${t['exit_time'] ?? t['closed_at'] ?? ''}';
+  final Map<String, Map<String, dynamic>> _closedByTicket = {};
+  final Map<String, Map<String, dynamic>> _openFromTradesByTicket = {};
+  final Map<String, Map<String, dynamic>> _prevOpenSnapshot = {};
+  final Map<String, Map<String, dynamic>> _bridgeOpenByTicket = {};
+  Set<String> _lastKnownOpenTickets = <String>{};
+  int _lastTradesVersion = -1;
 
-  void _syncOpenTradesToRecent() {
+  String? _nonEmptyStr(dynamic v) {
+    if (v == null) return null;
+    final s = v.toString().trim();
+    return s.isEmpty || s == 'null' ? null : s;
+  }
+
+  String _mapTicket(Map<String, dynamic> m) {
+    final t = _nonEmptyStr(m['ticket']) ?? _nonEmptyStr(m['id']) ?? '';
+    return t.length > 2 && t.substring(0, 2).toLowerCase() == 'p_'
+        ? t.substring(2)
+        : t;
+  }
+
+  String _rowKey(Map<String, dynamic> m) {
+    final t = _mapTicket(m);
+    return t.isNotEmpty ? 'T:$t' : 'NK:${m['entry_time']}:${m['pnl']}';
+  }
+
+  bool _isClosedMap(Map<String, dynamic> m) {
+    return (_nonEmptyStr(m['exit_time']) ?? _nonEmptyStr(m['closed_at'])) != null;
+  }
+
+  int _mapSortMs(Map<String, dynamic> m) {
+    final raw = _nonEmptyStr(m['exit_time']) ??
+        _nonEmptyStr(m['closed_at']) ??
+        _nonEmptyStr(m['entry_time']) ??
+        _nonEmptyStr(m['opened_at']);
+    return parseUtcTime(raw)?.millisecondsSinceEpoch ?? 0;
+  }
+
+  void _putClosed(
+      Map<String, Map<String, dynamic>> target, Map<String, dynamic> m) {
+    final copy = Map<String, dynamic>.from(m);
+    copy['ticket'] = _mapTicket(m);
+    final key = _rowKey(copy);
+    final prev = target[key];
+    if (prev == null ||
+        prev['estimated'] == true ||
+        copy['estimated'] != true) {
+      target[key] = copy;
+    }
+  }
+
+  bool _syncOpenTradesToRecent() {
     final s = _state;
-    final open = s?.openTrades ?? const <OpenPosition>[];
     final score = (s?.biasStrength ?? 0) / 100.0;
-    final openByTicket = <String, Map<String, dynamic>>{};
-    for (final p in open) {
-      openByTicket[p.ticket] = p.toTradeJson(s!.balance, score);
-    }
-    final byKey = <String, Map<String, dynamic>>{};
-    for (final t in openByTicket.values) {
-      byKey[_tradeKey(t)] = t;
-    }
+
     for (final raw in _lastTradesRaw) {
-      final m = Map<String, dynamic>.from(raw as Map);
-      final key = _tradeKey(m);
-      final ticket = (m['ticket'] ?? '').toString();
-      if (key.endsWith('|') && !openByTicket.containsKey(ticket)) continue;
-      byKey.putIfAbsent(key, () => m);
+      if (raw is Map) {
+        final m = Map<String, dynamic>.from(raw);
+        if (_isClosedMap(m)) _putClosed(_closedByTicket, m);
+      }
     }
-    final merged = byKey.values.toList();
-    merged.sort((a, b) => (b['exit_time'] ?? b['entry_time'] ?? '')
-        .toString()
-        .compareTo((a['exit_time'] ?? a['entry_time'] ?? '').toString()));
-    if (merged.length > 1000) merged.removeRange(1000, merged.length);
-    _lastTradesRaw = merged;
-    _recentTrades = merged.map((t) => Trade.fromJson(t)).toList();
+    for (final raw in s?.closedTrades ?? const <Map<String, dynamic>>[]) {
+      final m = Map<String, dynamic>.from(raw);
+      if (_isClosedMap(m)) _putClosed(_closedByTicket, m);
+    }
+
+    final currentOpen = <String, Map<String, dynamic>>{};
+    for (final p in s?.openTrades ?? const <OpenPosition>[]) {
+      if (p.ticket.isEmpty) continue;
+      final row = Map<String, dynamic>.from(p.toTradeJson(s!.balance, score));
+      final prevOpen = _openFromTradesByTicket[_rowKey(row)];
+      if (prevOpen != null) {
+        final sc = prevOpen['score'];
+        if (toDoubleSafe(sc) != 0) row['score'] = sc;
+        if (p.openedAt == null) {
+          final prevEntry = _nonEmptyStr(prevOpen['entry_time']);
+          if (prevEntry != null) row['entry_time'] = prevEntry;
+        }
+      }
+      currentOpen[_rowKey(row)] = row;
+    }
+
+    final nowOpenTickets = currentOpen.keys.toSet();
+    final disappeared = _lastKnownOpenTickets.difference(nowOpenTickets);
+    final version = s?.tradesVersion ?? 0;
+    final versionChanged =
+        _lastTradesVersion >= 0 && version != _lastTradesVersion;
+    _lastTradesVersion = version;
+    _lastKnownOpenTickets = nowOpenTickets;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    for (final key in disappeared) {
+      if (_closedByTicket.containsKey(key)) continue;
+      final last = _prevOpenSnapshot[key] ?? _openFromTradesByTicket.remove(key);
+      if (last != null) {
+        _bridgeOpenByTicket[key] = {
+          ...last,
+          '_bridge_until': nowMs + 35000,
+        };
+      }
+    }
+    for (final key in currentOpen.keys) {
+      _bridgeOpenByTicket.remove(key);
+    }
+    _bridgeOpenByTicket.removeWhere((key, row) {
+      final until = toIntSafe(row['_bridge_until']);
+      return until <= nowMs || _closedByTicket.containsKey(key);
+    });
+    _openFromTradesByTicket
+        .removeWhere((key, _) => !currentOpen.containsKey(key));
+
+    _prevOpenSnapshot
+      ..clear()
+      ..addAll(currentOpen);
+
+    if (_closedByTicket.length > 1200) {
+      final keys = _closedByTicket.keys.toList()
+        ..sort((a, b) => _mapSortMs(_closedByTicket[b]!)
+            .compareTo(_mapSortMs(_closedByTicket[a]!)));
+      for (final k in keys.skip(1200)) {
+        _closedByTicket.remove(k);
+      }
+    }
+
+    final openValues = currentOpen.entries
+        .where((e) => !_closedByTicket.containsKey(e.key))
+        .map((e) => e.value);
+    final bridgeValues = _bridgeOpenByTicket.entries
+        .where((e) =>
+            !currentOpen.containsKey(e.key) &&
+            !_closedByTicket.containsKey(e.key))
+        .map((e) => e.value);
+
+    final merged = <Map<String, dynamic>>[
+      ..._closedByTicket.values,
+      ...bridgeValues,
+      ...openValues,
+    ];
+    merged.sort((a, b) => _mapSortMs(b).compareTo(_mapSortMs(a)));
+    final capped = merged.length > 1000 ? merged.sublist(0, 1000) : merged;
+    _lastTradesRaw = capped.map((m) {
+      return Map<String, dynamic>.from(m)..remove('_bridge_until');
+    }).toList();
+    _recentTrades = _lastTradesRaw.map((t) => Trade.fromJson(t)).toList();
+    return disappeared.isNotEmpty || versionChanged;
   }
 
   Future<void> _fetchTrades({
@@ -992,8 +1016,7 @@ class BotProvider extends ChangeNotifier {
       final useDelta = incremental &&
           before == null &&
           _lastTradeCursor != null &&
-          _lastTradeCursor!.isNotEmpty &&
-          _lastTradesRaw.isNotEmpty;
+          _lastTradeCursor!.isNotEmpty;
       final url = before != null
           ? '/api/device/bot/trades?before=${Uri.encodeComponent(before)}&limit=$limit'
           : useDelta
@@ -1001,45 +1024,22 @@ class BotProvider extends ChangeNotifier {
               : '/api/device/bot/trades?limit=$limit';
       final tradeData = await _get(url);
       final tradesList = tradeData['trades'] as List? ?? [];
-      final byKey = <String, Map<String, dynamic>>{};
-      if (before == null) {
-        for (final t in _lastTradesRaw) {
-          final m = Map<String, dynamic>.from(t as Map);
-          final key = _tradeKey(m);
-          final ticket = (m['ticket'] ?? '').toString();
-          final closedTickets = tradesList.where((x) {
-            final m = Map<String, dynamic>.from(x as Map);
-            return (m['exit_time'] != null || m['closed_at'] != null) &&
-                (m['ticket'] ?? '').toString() == ticket;
-          }).toList();
-          if (key.endsWith('|') && closedTickets.isNotEmpty) continue;
-          byKey[key] = m;
-        }
-      } else {
-        for (final t in _lastTradesRaw) {
-          final m = Map<String, dynamic>.from(t as Map);
-          byKey[_tradeKey(m)] = m;
+      for (final raw in tradesList) {
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        if (_isClosedMap(m)) {
+          _putClosed(_closedByTicket, m);
+        } else if (before == null) {
+          _openFromTradesByTicket[_rowKey(m)] = m;
         }
       }
-      for (final t in tradesList) {
-        final m = Map<String, dynamic>.from(t as Map);
-        byKey[_tradeKey(m)] = m;
-      }
-      final merged = byKey.values.toList();
-      merged.sort((a, b) => (b['exit_time'] ?? b['entry_time'] ?? '')
-          .toString()
-          .compareTo((a['exit_time'] ?? a['entry_time'] ?? '').toString()));
-      if (merged.length > 1000) merged.removeRange(1000, merged.length);
-      _lastTradesRaw = merged;
-      _recentTrades = merged.map((t) => Trade.fromJson(t)).toList();
       if (before != null) {
         _hasMoreTrades = tradesList.length >= limit;
       } else {
         final cursor = tradeData['cursor']?.toString();
         if (cursor != null && cursor.isNotEmpty) _lastTradeCursor = cursor;
-        _hasMoreTrades = true;
-        _syncOpenTradesToRecent();
       }
+      _syncOpenTradesToRecent();
     } catch (e) {
       debugPrint('_fetchTrades failed: $e');
     }
@@ -1051,11 +1051,18 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
     try {
       String? oldest;
+      int? oldestMs;
       for (final raw in _lastTradesRaw) {
-        final m = Map<String, dynamic>.from(raw as Map);
-        final ts = (m['exit_time'] ?? m['closed_at']).toString();
-        if (ts.isNotEmpty && (oldest == null || ts.compareTo(oldest) < 0)) {
-          oldest = ts;
+        if (raw is! Map) continue;
+        final m = Map<String, dynamic>.from(raw);
+        if (!_isClosedMap(m)) continue;
+        final rawTs =
+            _nonEmptyStr(m['exit_time']) ?? _nonEmptyStr(m['closed_at']);
+        final dt = parseUtcTime(rawTs);
+        if (dt == null || dt.millisecondsSinceEpoch <= 0) continue;
+        if (oldest == null || dt.millisecondsSinceEpoch < (oldestMs ?? 0)) {
+          oldest = dt.toUtc().toIso8601String();
+          oldestMs = dt.millisecondsSinceEpoch;
         }
       }
       if (oldest == null) {
@@ -1069,21 +1076,45 @@ class BotProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> _fetchEquityCurve() async {
+    await Future.wait([
+      _fetchEquityCurvePeriod('all', (raw, points) {
+        _lastEquityRaw = raw;
+        _equityCurve = points;
+      }),
+      _fetchEquityCurvePeriod('yearly', (_, points) => _yearlyCurve = points),
+      _fetchEquityCurvePeriod('monthly', (_, points) => _monthlyCurve = points),
+    ]);
+  }
+
   Future<void> _fetchEquityCurvePeriod(String period,
       void Function(List<dynamic> raw, List<EquityPoint> points) setter) async {
     try {
       final data = await _get('/api/device/bot/equity_curve?period=$period');
       final raw = data['points'] as List? ?? [];
-      final points = raw
-          .map((p) => EquityPoint(
-                time: DateTime.tryParse(p['time'] ?? '') ?? DateTime.now(),
-                balance: (p['balance'] ?? 0).toDouble(),
-              ))
-          .toList();
+      final points = raw.whereType<Map>().map((p) {
+        final m = Map<String, dynamic>.from(p);
+        return EquityPoint(
+          time: parseUtcTime(m['time']?.toString()) ?? DateTime.now(),
+          balance: toDoubleSafe(m['balance']),
+        );
+      }).toList();
+      points.sort((a, b) => a.time.compareTo(b.time));
       setter(raw, points);
     } catch (e) {
       debugPrint('_fetchEquityCurve $period failed: $e');
     }
+  }
+
+  Future<void> _fetchPeriodCurve(String period) async {
+    await _fetchEquityCurvePeriod(period, (raw, points) {
+      if (period == 'all') {
+        _lastEquityRaw = raw;
+        _equityCurve = points;
+      } else {
+        _periodCurves[period] = points;
+      }
+    });
   }
 
   Future<void> _fetchNotifications() async {
@@ -1161,79 +1192,156 @@ class BotProvider extends ChangeNotifier {
   }
 
   int _tickCount = 0;
+  bool _tickInFlight = false;
 
   Future<void> _tickLive() async {
-    _tickCount++;
-    await Future.wait([
-      _fetchState(),
-      _fetchSubscription().catchError((e) {
-        debugPrint('_tickLive subscription: $e');
-      }),
-      _fetchPerformance().catchError((e) {
-        debugPrint('_tickLive perf: $e');
-        return;
-      }),
-      _fetchEquityCurvePeriod('all', (raw, points) {
-        _lastEquityRaw = raw;
-        _equityCurve = points;
-      }),
-    ]);
+    if (_tickInFlight) return;
+    _tickInFlight = true;
+    try {
+      _tickCount++;
+      bool tradeActivity = false;
+      try {
+        tradeActivity = await _fetchState();
+      } catch (e) {
+        debugPrint('_tickLive state: $e');
+      }
 
-    if (_state?.openTrades.isNotEmpty == true) {
-      _cacheState();
-    }
+      final extraFutures = <Future<void>>[];
+      if (_tickCount == 1 || _tickCount % 8 == 0) {
+        extraFutures.add(_fetchSubscription().catchError((e) {
+          debugPrint('_tickLive subscription: $e');
+        }));
+      }
 
-    if (_tickCount % 3 == 0) {
-      await _fetchTrades().catchError((e) {
-        debugPrint('_tickLive trades: $e');
-      });
-      _syncOpenTradesToRecent();
-    }
+      if (tradeActivity || _tickCount == 1 || _tickCount % 2 == 0) {
+        extraFutures.add(_fetchTrades(incremental: true).catchError((e) {
+          debugPrint('_tickLive trades: $e');
+        }));
+      } else if (_tickCount % 30 == 0) {
+        extraFutures.add(_fetchTrades(incremental: false).catchError((e) {
+          debugPrint('_tickLive full trades: $e');
+        }));
+      }
 
-    if (_tickCount % 6 == 0) {
-      await Future.wait([
-        _fetchLogs().catchError((e) {
-          debugPrint('_tickLive logs: $e');
-        }),
-        _fetchPerformance(period: '24h').catchError((e) {
+      if (tradeActivity || _tickCount == 1 || _tickCount % 5 == 0) {
+        extraFutures.add(_fetchPerformance(period: 'today').catchError((e) {
+          debugPrint('_tickLive today perf: $e');
+        }));
+        extraFutures.add(_fetchPeriodCurve('today').catchError((e) {
+          debugPrint('_tickLive today curve: $e');
+        }));
+        extraFutures.add(_fetchPerformance(period: '24h').catchError((e) {
           debugPrint('_tickLive 24h perf: $e');
-        }),
-        _fetchNotifications().catchError((e) {
+        }));
+      }
+
+      if (tradeActivity || _tickCount == 1 || _tickCount % 15 == 0) {
+        extraFutures.add(_fetchPerformance().catchError((e) {
+          debugPrint('_tickLive perf: $e');
+        }));
+        extraFutures.add(_fetchPeriodCurve('all').catchError((e) {
+          debugPrint('_tickLive all curve: $e');
+        }));
+      }
+
+      if (_tickCount == 1 || _tickCount % 12 == 0) {
+        extraFutures.add(_fetchLogs().catchError((e) {
+          debugPrint('_tickLive logs: $e');
+        }));
+        extraFutures.add(_fetchNotifications().catchError((e) {
           debugPrint('_tickLive notifications: $e');
-        }),
-        _fetchEmailPrefs().catchError((e) {
+        }));
+      }
+
+      if (_tickCount == 1 || _tickCount % 30 == 0) {
+        extraFutures.add(_fetchEmailPrefs().catchError((e) {
           debugPrint('_tickLive email prefs: $e');
+        }));
+      }
+
+      if (extraFutures.isNotEmpty) {
+        await Future.wait(extraFutures);
+      }
+      if (tradeActivity) {
+        _syncOpenTradesToRecent();
+      }
+      if (tradeActivity || _tickCount % 8 == 0) {
+        _cacheState();
+      }
+      if (_tickCount == 1 || _tickCount % 12 == 0) {
+        _ackDeviceSync();
+      }
+
+      // Only enforce when subscription is explicitly known as LIVE + not tradeable.
+      // Never block demo or unknown state (prevents false "trial expired" on demo).
+      final knownLiveBlocked = _accountDemo == false &&
+          subscriptionKnown &&
+          (_subscription['demo'] == false) &&
+          (_subscription['can_trade'] == false);
+      if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
+        _subscriptionBlocked = true;
+        addLog('Your free trial has ended. Please subscribe to continue trading.',
+            level: 'WARNING');
+        requestSubscription();
+        _post('/api/device/bot/stop', {}).then((_) {
+          _botRunning = false;
+          addLog('Bot stopped automatically due to expired trial/subscription.',
+              level: 'WARNING');
+        }).catchError((e) {
+          debugPrint('_tickLive stop: $e');
+        });
+      }
+      if (_subscriptionBlocked && (!knownLiveBlocked || isDemo)) {
+        _subscriptionBlocked = false;
+      }
+
+      notifyListeners();
+    } finally {
+      _tickInFlight = false;
+    }
+  }
+
+  Future<void> _fetchStateAndLogs() async {
+    try {
+      final results = await Future.wait([
+        _get('/api/device/bot/state').catchError((e) {
+          debugPrint('_fetchStateAndLogs state: $e');
+          return <String, dynamic>{};
+        }),
+        _get('/api/device/bot/logs').catchError((e) {
+          debugPrint('_fetchStateAndLogs logs: $e');
+          return <String, dynamic>{};
         }),
       ]);
-      _cacheState();
-      _ackDeviceSync();
-    }
+      final stateData = results[0];
+      if (stateData.isNotEmpty && stateData.containsKey('bot')) {
+        _state = BotState.fromApiResponse(stateData);
+        _botRunning = stateData['running'] == true;
+      } else if (stateData.isEmpty) {
+        _state ??= _defaultState();
+      }
+      if (stateData.containsKey('running')) {
+        _botRunning = stateData['running'] == true;
+      }
 
-    // Only enforce when subscription is explicitly known as LIVE + not tradeable.
-    // Never block demo or unknown state (prevents false "trial expired" on demo).
-    final knownLiveBlocked = _accountDemo == false &&
-        subscriptionKnown &&
-        (_subscription['demo'] == false) &&
-        (_subscription['can_trade'] == false) &&
-        (unpaidFees > 0 || dueAmount > 0);
-    if (_botRunning && knownLiveBlocked && !_subscriptionBlocked) {
-      _subscriptionBlocked = true;
-      addLog('Your free trial has ended. Please subscribe to continue trading.',
-          level: 'WARNING');
-      requestSubscription();
-      _post('/api/device/bot/stop', {}).then((_) {
-        _botRunning = false;
-        addLog('Bot stopped automatically due to expired trial/subscription.',
-            level: 'WARNING');
-      }).catchError((e) {
-        debugPrint('_tickLive stop: $e');
-      });
+      final logData = results[1];
+      final backendLogs = (logData['logs'] as List?)
+              ?.map((l) => LogEntry.fromJson(l))
+              .toList() ??
+          [];
+      if (backendLogs.isNotEmpty) {
+        final existingMsgs = _logs.map((e) => e.message).toSet();
+        for (final entry in backendLogs) {
+          if (!existingMsgs.contains(entry.message)) {
+            _logs.add(entry);
+          }
+        }
+        if (_logs.length > 200) _logs.removeRange(0, _logs.length - 200);
+      }
+    } catch (e) {
+      debugPrint('_fetchStateAndLogs failed: $e');
+      _state ??= _defaultState();
     }
-    if (_subscriptionBlocked && (!knownLiveBlocked || isDemo)) {
-      _subscriptionBlocked = false;
-    }
-
-    notifyListeners();
   }
 
   void addLog(String message, {String level = 'INFO'}) {
@@ -1279,21 +1387,14 @@ class BotProvider extends ChangeNotifier {
     notifyListeners();
     addLog('Starting bot...');
     try {
-      var accts = await getAccounts();
-      if (accts.isEmpty && _device.hasTradingEmail) {
-        _autoRestoreAttempted = true;
-        await restoreAccountByEmail(_device.tradingEmail!.trim().toLowerCase());
-        accts = await getAccounts(force: true);
-      }
+      final accts = await getAccounts();
       if (accts.isEmpty) {
         _startProgress = null;
-        _connectionError =
-            'No account configured. Please add credentials first.';
-        addLog(_connectionError!, level: 'WARNING');
+        addLog('No account configured. Please add credentials first.',
+            level: 'WARNING');
         notifyListeners();
         return false;
       }
-      await _fetchSubscription();
       final demo = accts.isNotEmpty && accts.first['demo'] == true;
       if (demo) {
         // Demo is always free/unlimited; seed local state to avoid stale-block races.
@@ -1308,9 +1409,7 @@ class BotProvider extends ChangeNotifier {
           'due_amount': 0.0,
         };
         _subscriptionBlocked = false;
-      } else if (subscriptionKnown &&
-          !canTrade &&
-          (unpaidFees > 0 || dueAmount > 0)) {
+      } else if (subscriptionKnown && !canTrade) {
         _startProgress = null;
         _subscriptionBlocked = true;
         addLog('Please subscribe to continue using the service.',
@@ -1321,30 +1420,17 @@ class BotProvider extends ChangeNotifier {
       }
       _startProgress = 'Connecting to Capital.com...';
       notifyListeners();
-      var result = await _startBotRequest();
-      if (result['status'] == 'error' &&
-          _device.hasTradingEmail &&
-          ((result['error'] ?? '')
-              .toString()
-              .toLowerCase()
-              .contains('no account'))) {
-        await restoreAccountByEmail(_device.tradingEmail!.trim().toLowerCase());
-        await getAccounts(force: true);
-        result = await _startBotRequest();
-      }
+      final result = await _startBotRequest();
       if (result['status'] == 'started') {
         _botRunning = true;
         _subscriptionBlocked = false;
         _connecting = true;
-        _waitingForFundsLogged = false;
-        _connectedLogged = false;
-        _startProgress = 'Starting bot...';
-        addLog('Bot start requested.', level: 'TRADE');
+        _startProgress = 'Bot started, waiting for connection...';
+        addLog('Bot started, waiting for connection...', level: 'TRADE');
         await _device.markBotStarted();
         _startConnectionPolling(
-            interval: const Duration(seconds: 3), maxPolls: 40);
-        await _fetchState();
-        await _pollConnectionStatus();
+            interval: const Duration(seconds: 3), maxPolls: 20);
+        _startProgress = null;
         notifyListeners();
         return true;
       }
@@ -1357,19 +1443,14 @@ class BotProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-      final backendError = result['error'] as String?;
-      final message = (backendError != null &&
-              backendError.isNotEmpty &&
-              !backendError.toLowerCase().contains('connection failed'))
-          ? backendError
-          : _failureMessage(_botConnectionErrorMessage);
+      final message = _failureMessage(_botConnectionErrorMessage);
       addLog(message, level: 'ERROR');
       _connectionError = message;
       notifyListeners();
       return false;
     } catch (e) {
       _startProgress = null;
-      final message = _friendlyError(e, _botConnectionErrorMessage);
+      final message = _failureMessage(_botConnectionErrorMessage);
       _connectionError = message;
       addLog(message, level: 'ERROR');
       notifyListeners();
@@ -1396,20 +1477,14 @@ class BotProvider extends ChangeNotifier {
     _connecting = false;
     _connectionError = null;
     _startProgress = null;
-    _waitingForFundsLogged = false;
-    _connectedLogged = false;
     try {
       await _post('/api/device/bot/stop', {});
       _botRunning = false;
       addLog('Bot stopped successfully', level: 'WARNING');
       notifyListeners();
       return null;
-    } catch (e) {
-      final raw = e.toString().replaceFirst('Exception: ', '');
-      final message = raw.toLowerCase().contains('position') ||
-              raw.toLowerCase().contains('idle')
-          ? raw
-          : _failureMessage(_botStopErrorMessage);
+    } catch (_) {
+      final message = _failureMessage(_botStopErrorMessage);
       addLog(message, level: 'ERROR');
       notifyListeners();
       return message;
@@ -1475,7 +1550,6 @@ class BotProvider extends ChangeNotifier {
 
   Future<String?> addAccount(
       String apiKey, String identifier, String password, bool demo) async {
-    final prevDemo = _accountDemo;
     _connectionError = null;
     _accountNotice = null;
     _connecting = true;
@@ -1543,22 +1617,6 @@ class BotProvider extends ChangeNotifier {
         });
         if (res['success'] == true) {
           _accountNotice = res['notice']?.toString();
-          if (res['mode_switched'] == true ||
-              (prevDemo != null && prevDemo != demo)) {
-            await _clearDeviceCache();
-            _resetBotDataCache();
-            try {
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.setString(_modePrefKey, demo ? 'demo' : 'live');
-            } catch (_) {}
-            _accountDemo = demo;
-            addLog(
-              demo
-                  ? 'Switched to Demo account. Fresh demo data loaded.'
-                  : 'Switched to Live account. Fresh live data loaded.',
-              level: 'INFO',
-            );
-          }
           final canonical =
               res['canonical_identifier']?.toString().trim().toLowerCase();
           if (canonical != null && canonical.isNotEmpty && canonical != ident) {
@@ -1573,19 +1631,6 @@ class BotProvider extends ChangeNotifier {
             autoStarted: res['auto_started'] == true,
             alreadyRunning: res['already_running'] == true,
           );
-          if (res['mode_switched'] == true) {
-            await Future.wait([
-              _fetchState(),
-              _fetchLogs(),
-              _fetchTrades(),
-              _fetchPerformance(),
-              _fetchPerformance(period: '24h'),
-              _fetchSubscription(),
-            ]);
-            _syncOpenTradesToRecent();
-            _cacheState();
-            notifyListeners();
-          }
           return null;
         }
       } catch (e) {
@@ -1723,6 +1768,14 @@ class BotProvider extends ChangeNotifier {
       _lastMonthlyRaw = [];
       _lastTradesRaw = [];
       _lastTradeCursor = null;
+      _closedByTicket.clear();
+      _openFromTradesByTicket.clear();
+      _prevOpenSnapshot.clear();
+      _bridgeOpenByTicket.clear();
+      _periodCurves.clear();
+      _lastKnownOpenTickets = <String>{};
+      _lastTradesVersion = -1;
+      _tickCount = 0;
       _lastNotificationsRaw = [];
       _logs.clear();
       _notifications = [];
@@ -1764,6 +1817,12 @@ class BotProvider extends ChangeNotifier {
       final res =
           await _post('/api/device/accounts/restore', {'identifier': ident});
       if (res['account'] != null) {
+        final canonical =
+            res['canonical_identifier']?.toString().trim().toLowerCase();
+        if (canonical != null && canonical.isNotEmpty && canonical != ident) {
+          await _device.saveTradingEmail(canonical);
+          ident = canonical;
+        }
         addLog('Account restored for $ident', level: 'INFO');
         _markAccountReady(ident);
         if (res['auto_started'] == true) {
@@ -1789,8 +1848,8 @@ class BotProvider extends ChangeNotifier {
         await _fetchAll(force: true);
         return true;
       }
-      _restoreError = 'No saved account found for this email.';
-      addLog(_restoreError!, level: 'WARNING');
+      _restoreError = null;
+      addLog('No saved account yet for $ident — enter your API key to connect.', level: 'INFO');
     } catch (e) {
       final message = _friendlyError(
           e, 'Account restore failed. Please try again.',
@@ -1820,62 +1879,6 @@ class BotProvider extends ChangeNotifier {
     return false;
   }
 
-  Future<String?> switchMode(bool demo, {String? identifier}) async {
-    try {
-      final data = await _post('/api/device/account/mode', {
-        'demo': demo,
-        if (identifier != null && identifier.trim().isNotEmpty)
-          'identifier': identifier.trim().toLowerCase(),
-      });
-      if (data['success'] == true) {
-        await _clearDeviceCache();
-        _resetBotDataCache();
-        try {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_modePrefKey, demo ? 'demo' : 'live');
-        } catch (_) {}
-        _accountDemo = demo;
-        Future<void> safeRefresh(
-            String label, Future<void> Function() fn) async {
-          try {
-            await fn();
-          } catch (e) {
-            debugPrint('switchMode $label failed: $e');
-          }
-        }
-
-        await Future.wait([
-          getAccounts(force: true)
-              .then((_) {})
-              .catchError((e) => debugPrint('switchMode accounts failed: $e')),
-          safeRefresh('state', _fetchState),
-          safeRefresh('logs', _fetchLogs),
-          safeRefresh('trades', _fetchTrades),
-          safeRefresh('performance', () => _fetchPerformance()),
-          safeRefresh(
-              'performance_24h', () => _fetchPerformance(period: '24h')),
-          safeRefresh('subscription', _fetchSubscription),
-          safeRefresh('email_prefs', _fetchEmailPrefs),
-        ]);
-        _syncOpenTradesToRecent();
-        _accountDemo = demo;
-        _cacheState();
-        addLog(
-          demo
-              ? 'Switched to Demo account. Fresh demo data loaded.'
-              : 'Switched to Live account. Fresh live data loaded.',
-          level: 'INFO',
-        );
-        notifyListeners();
-        return null;
-      }
-    } catch (e) {
-      return _friendlyError(
-          e, 'Account mode could not be changed. Please try again.');
-    }
-    return 'Account mode could not be changed. Please try again.';
-  }
-
   Future<bool> removeAccount(String identifier) async {
     final ident = identifier.trim().toLowerCase();
     var detachedRemote = ident.isEmpty;
@@ -1895,7 +1898,6 @@ class BotProvider extends ChangeNotifier {
     _invalidateAccountsCache();
     _lastRestoreEmail = null;
     _restoredEmail = null;
-    _autoRestoreAttempted = false;
     _restoreSucceededThisSession = false;
     _restoreError = null;
     _restoreEpoch++;
@@ -1924,6 +1926,14 @@ class BotProvider extends ChangeNotifier {
     _lastMonthlyRaw = [];
     _lastTradesRaw = [];
     _lastTradeCursor = null;
+    _closedByTicket.clear();
+    _openFromTradesByTicket.clear();
+    _prevOpenSnapshot.clear();
+    _bridgeOpenByTicket.clear();
+    _periodCurves.clear();
+    _lastKnownOpenTickets = <String>{};
+    _lastTradesVersion = -1;
+    _tickCount = 0;
     _lastNotificationsRaw = [];
     _logs.clear();
     _notifications = [];
@@ -1948,8 +1958,8 @@ class BotProvider extends ChangeNotifier {
   Future<bool> verifyPayment(String reference) async {
     await _post('/api/payment/verify', {'reference': reference});
     addLog('Payment verified', level: 'INFO');
-    await _fetchSubscription();
-    await _fetchState();
+    _subscription['unpaid_fees'] = 0.0;
+    _subscription['subscribed'] = true;
     notifyListeners();
     return true;
   }
@@ -1994,57 +2004,13 @@ class BotProvider extends ChangeNotifier {
   List<dynamic> _lastNotificationsRaw = [];
   int _cachedUnreadCount = 0;
 
-  String get _modePrefKey =>
-      '${_cachePrefix}mode_${_device.deviceId ?? 'device'}';
-  String get _modeTag => _accountDemo == false ? 'live' : 'demo';
-
-  String _cacheKey(String suffix) =>
-      '$_cachePrefix${_device.deviceId ?? 'device'}_${_modeTag}_$suffix';
-
-  void _resetBotDataCache() {
-    _lastStateRaw = {};
-    _lastPerfRaw = {};
-    _lastEquityRaw = [];
-    _lastYearlyRaw = [];
-    _lastMonthlyRaw = [];
-    _lastTradesRaw = [];
-    _lastTradeCursor = null;
-    _state = null;
-    _performance = null;
-    _dayPerformance = null;
-    _periodPerformance.clear();
-    _equityCurve = [];
-    _yearlyCurve = [];
-    _monthlyCurve = [];
-    _recentTrades = [];
-    _logs.clear();
-    _botRunning = false;
-    _connecting = false;
-    _connectionStatusTimer?.cancel();
-  }
-
-  Future<void> _syncAccountMode(List<dynamic> accounts) async {
-    final bool? demo = accounts.isEmpty ? null : accounts.first['demo'] == true;
-    final String? mode = demo == null ? null : (demo ? 'demo' : 'live');
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final prev = prefs.getString(_modePrefKey);
-      if (mode != null && prev != null && prev != mode) {
-        await _clearDeviceCache();
-        _resetBotDataCache();
-      }
-      if (mode != null && prev != mode) {
-        await prefs.setString(_modePrefKey, mode);
-      }
-    } catch (_) {}
-    _accountDemo = demo;
-  }
+  String _cacheKey(String suffix) => '${_cachePrefix}$suffix';
 
   Future<void> _clearDeviceCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys()) {
-        if (key.startsWith(_cachePrefix) && key != _modePrefKey) {
+        if (key.startsWith(_cachePrefix)) {
           await prefs.remove(key);
         }
       }
@@ -2082,7 +2048,10 @@ class BotProvider extends ChangeNotifier {
       if (_lastTradeCursor != null && _lastTradeCursor!.isNotEmpty) {
         await prefs.setString(_cacheKey('trade_cursor'), _lastTradeCursor!);
       }
-      await prefs.remove(_cacheKey('subscription'));
+      if (_subscription.isNotEmpty) {
+        await prefs.setString(
+            _cacheKey('subscription'), jsonEncode(_subscription));
+      }
       if (_lastNotificationsRaw.isNotEmpty) {
         await prefs.setString(
             _cacheKey('notifications'), jsonEncode(_lastNotificationsRaw));
@@ -2099,12 +2068,6 @@ class BotProvider extends ChangeNotifier {
   Future<void> _loadCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedMode = prefs.getString(_modePrefKey);
-      if (savedMode == 'live') {
-        _accountDemo = false;
-      } else if (savedMode == 'demo') {
-        _accountDemo = true;
-      }
       await prefs.remove(_cacheKey('logs'));
       final stateRaw = prefs.getString(_cacheKey('state'));
       if (stateRaw != null) {
@@ -2152,7 +2115,10 @@ class BotProvider extends ChangeNotifier {
             .toList();
       }
       _lastTradeCursor = prefs.getString(_cacheKey('trade_cursor'));
-      await prefs.remove(_cacheKey('subscription'));
+      final subRaw = prefs.getString(_cacheKey('subscription'));
+      if (subRaw != null) {
+        _subscription = Map<String, dynamic>.from(jsonDecode(subRaw));
+      }
       final notesRaw = prefs.getString(_cacheKey('notifications'));
       if (notesRaw != null) {
         _lastNotificationsRaw = jsonDecode(notesRaw) as List;

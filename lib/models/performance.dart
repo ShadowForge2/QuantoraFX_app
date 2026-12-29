@@ -50,30 +50,34 @@ class Performance {
   factory Performance.fromJson(Map<String, dynamic> json) {
     return Performance(
       period: (json['period'] ?? 'all').toString(),
-      totalTrades: json['trades'] ?? 0,
-      wins: json['wins'] ?? 0,
-      losses: json['losses'] ?? 0,
-      winRate: (json['win_rate'] ?? 0).toDouble(),
-      grossProfit: (json['gross_profit'] ?? 0).toDouble(),
-      grossLoss: (json['gross_loss'] ?? 0).toDouble(),
-      netPnl: (json['net_pnl'] ?? 0).toDouble(),
-      profitFactor: (json['profit_factor'] ?? 0).toDouble(),
-      avgWin: (json['avg_win'] ?? 0).toDouble(),
-      avgLoss: (json['avg_loss'] ?? 0).toDouble(),
-      maxDrawdown: (json['max_dd'] ?? 0).toDouble(),
-      startingBalance: (json['starting_balance'] ?? 0).toDouble(),
-      endingBalance: (json['ending_balance'] ?? 0).toDouble(),
-      returnPct: (json['return_pct'] ?? 0).toDouble(),
-      netDeposits: (json['net_deposits'] ?? 0).toDouble(),
-      deposits: (json['deposits'] ?? 0).toDouble(),
-      withdrawals: (json['withdrawals'] ?? 0).toDouble(),
-      tradingPnl: (json['trading_pnl'] ?? json['net_pnl'] ?? 0).toDouble(),
+      totalTrades: toIntSafe(json['trades']),
+      wins: toIntSafe(json['wins']),
+      losses: toIntSafe(json['losses']),
+      winRate: toDoubleSafe(json['win_rate']),
+      grossProfit: toDoubleSafe(json['gross_profit']),
+      grossLoss: toDoubleSafe(json['gross_loss']),
+      netPnl: toDoubleSafe(json['net_pnl']),
+      profitFactor: toDoubleSafe(json['profit_factor']),
+      avgWin: toDoubleSafe(json['avg_win']),
+      avgLoss: toDoubleSafe(json['avg_loss']),
+      maxDrawdown: toDoubleSafe(json['max_dd']),
+      startingBalance: toDoubleSafe(json['starting_balance']),
+      endingBalance: toDoubleSafe(json['ending_balance']),
+      returnPct: toDoubleSafe(json['return_pct']),
+      netDeposits: toDoubleSafe(json['net_deposits']),
+      deposits: toDoubleSafe(json['deposits']),
+      withdrawals: toDoubleSafe(json['withdrawals']),
+      tradingPnl: toDoubleSafe(json['trading_pnl'] ?? json['net_pnl']),
       monthly: (json['monthly'] as List?)
-              ?.map((m) => MonthlyBreakdown.fromJson(m))
+              ?.whereType<Map>()
+              .map((m) => MonthlyBreakdown.fromJson(
+                  Map<String, dynamic>.from(m)))
               .toList() ??
           [],
       daily: (json['daily'] as List?)
-              ?.map((d) => DailyBreakdown.fromJson(d))
+              ?.whereType<Map>()
+              .map((d) => DailyBreakdown.fromJson(
+                  Map<String, dynamic>.from(d)))
               .toList() ??
           [],
     );
@@ -133,10 +137,10 @@ class DailyBreakdown {
 
   factory DailyBreakdown.fromJson(Map<String, dynamic> json) {
     return DailyBreakdown(
-      date: json['date'] ?? '',
-      trades: json['trades'] ?? 0,
-      pnl: (json['pnl'] ?? 0).toDouble(),
-      winRate: (json['wr'] ?? 0).toDouble(),
+      date: (json['date'] ?? '').toString(),
+      trades: toIntSafe(json['trades']),
+      pnl: toDoubleSafe(json['pnl']),
+      winRate: toDoubleSafe(json['wr']),
     );
   }
 }
@@ -156,10 +160,10 @@ class MonthlyBreakdown {
 
   factory MonthlyBreakdown.fromJson(Map<String, dynamic> json) {
     return MonthlyBreakdown(
-      month: json['month'] ?? '',
-      trades: json['trades'] ?? 0,
-      pnl: (json['pnl'] ?? 0).toDouble(),
-      winRate: (json['wr'] ?? 0).toDouble(),
+      month: (json['month'] ?? '').toString(),
+      trades: toIntSafe(json['trades']),
+      pnl: toDoubleSafe(json['pnl']),
+      winRate: toDoubleSafe(json['wr']),
     );
   }
 }
@@ -173,7 +177,7 @@ class EquityPoint {
   factory EquityPoint.fromJson(Map<String, dynamic> json) {
     return EquityPoint(
       time: parseUtcTime(json['time']?.toString()) ?? DateTime.now(),
-      balance: (json['balance'] ?? 0).toDouble(),
+      balance: toDoubleSafe(json['balance']),
     );
   }
 }

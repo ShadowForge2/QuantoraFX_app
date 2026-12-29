@@ -20,7 +20,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   final _identifierCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   bool _isDemo = true;
-  bool _switchingMode = false;
   bool _isEditing = false;
   bool _saving = false;
   String? _saveProgress;
@@ -59,8 +58,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _refreshRestoreAvailability() async {
-    final email =
-        context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+    final email = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
     if (email.isEmpty) {
       if (_canRestoreEmail || _checkingRestore) {
         setState(() {
@@ -77,9 +75,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final exists = await context.read<BotProvider>().accountExists(email);
       if (!mounted) return;
-      final current =
-          context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ??
-              '';
+      final current = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
       if (current != email) return;
       setState(() {
         _canRestoreEmail = exists;
@@ -102,26 +98,19 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       final accts = await bp.getAccounts(force: force);
       if (!mounted) return;
-      final currentEmail =
-          context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ??
-              '';
-      final preferredId = currentEmail.isNotEmpty
-          ? currentEmail
-          : (_savedIdentifier ?? '').trim().toLowerCase();
+      final currentEmail = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
       Map<String, dynamic>? acct;
       if (accts.isNotEmpty) {
-        if (preferredId.isNotEmpty) {
+        if (currentEmail.isNotEmpty) {
           for (final a in accts) {
             final id = (a['identifier'] ?? '').toString().trim().toLowerCase();
-            if (id == preferredId) {
-              acct = a;
-              break;
-            }
+            if (id == currentEmail) { acct = a; break; }
           }
         }
         acct ??= accts.first;
       }
-      if (acct != null) {
+      final acctId = (acct?['identifier'] ?? '').toString().trim().toLowerCase();
+      if (acct != null && (currentEmail.isEmpty || acctId == currentEmail)) {
         _savedApiKey = acct['api_key'] as String?;
         _savedIdentifier = acct['identifier'] as String?;
         _hasSavedCredentials = true;
@@ -130,7 +119,6 @@ class _SettingsScreenState extends State<SettingsScreen>
         _hasSavedCredentials = false;
         _savedApiKey = null;
         _savedIdentifier = null;
-        _isDemo = true;
         _isEditing = false;
       }
       _checkedAccounts = true;
@@ -145,8 +133,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _restoreExisting() async {
     if (_restoring) return;
-    final email =
-        context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
+    final email = context.read<DeviceProvider>().tradingEmail?.trim().toLowerCase() ?? '';
     if (email.isEmpty) {
       _snack('Enter your account email to continue.');
       return;
@@ -163,12 +150,12 @@ class _SettingsScreenState extends State<SettingsScreen>
         final msg = bp.restoreError;
         _snack((msg == null || msg.isEmpty) ? 'Account restored.' : msg);
       } else {
-        _snack(bp.restoreError ?? BotProvider.restoreInvalidCredentialsMessage);
+        _snack(bp.restoreError ??
+            'No saved account for this email. Enter your API key to connect.');
       }
     } catch (_) {
       if (mounted) {
-        _snack(context.read<BotProvider>().restoreError ??
-            BotProvider.restoreInvalidCredentialsMessage);
+        _snack(context.read<BotProvider>().restoreError ?? BotProvider.restoreInvalidCredentialsMessage);
       }
     } finally {
       if (mounted) {
@@ -192,11 +179,6 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _save() async {
     if (_saving) return;
-    if (context.read<BotProvider>().botRunning) {
-      _snack(
-          'Stop the bot and close all positions before editing account credentials.');
-      return;
-    }
     final device = context.read<DeviceProvider>();
     final apiKey = _apiKeyCtrl.text.trim();
     final identifier =
@@ -270,8 +252,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (error == null && mounted) {
       final device = context.read<DeviceProvider>();
       _savedApiKey = apiKey;
-      _savedIdentifier =
-          (device.tradingEmail ?? identifier).trim().toLowerCase();
+      _savedIdentifier = (device.tradingEmail ?? identifier).trim().toLowerCase();
       _hasSavedCredentials = true;
       _isEditing = false;
       _apiKeyCtrl.clear();
@@ -391,30 +372,22 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: _buildSection('Capital.com Credentials', [
         _apiHelpTile(),
         const SizedBox(height: 8),
-        if ((device.loading ||
-                _loadingAccounts ||
-                (!hasSaved && !_checkedAccounts)) &&
-            !_isEditing) ...[
+                if ((device.loading || _loadingAccounts || (!hasSaved && !_checkedAccounts)) && !_isEditing) ...[
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
             child: Row(
               children: [
-                const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                        strokeWidth: 2, color: kGold)),
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: kGold)),
                 const SizedBox(width: 10),
-                Text('Loading account...',
-                    style: TextStyle(color: kTextSecondary, fontSize: 13)),
+                Text('Loading account...', style: TextStyle(color: kTextSecondary, fontSize: 13)),
               ],
             ),
           ),
         ] else if (hasSaved && !_isEditing) ...[
           _readOnlyField('API Key', _masked(_savedApiKey ?? '')),
           const SizedBox(height: 8),
-          _readOnlyField(
-              'Account', device.tradingEmail ?? _savedIdentifier ?? '--'),
+          _readOnlyField('Account',
+              device.tradingEmail ?? _savedIdentifier ?? '--'),
           const SizedBox(height: 8),
           _readOnlyField('Password', 'â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢'),
           const SizedBox(height: 12),
@@ -423,15 +396,11 @@ class _SettingsScreenState extends State<SettingsScreen>
               _statusBadge(Icons.check_circle_rounded, 'Saved', Colors.green),
               const Spacer(),
               TextButton.icon(
-                onPressed: bp.botRunning
-                    ? () => _snack(
-                        'Stop the bot and close all positions before editing credentials.')
-                    : hapt(_startEditing),
-                icon: Icon(Icons.edit_rounded,
-                    size: 14, color: bp.botRunning ? kTextSecondary : kGold),
+                onPressed: hapt(_startEditing),
+                icon: Icon(Icons.edit_rounded, size: 14, color: kGold),
                 label: Text('Edit',
                     style: TextStyle(
-                        color: bp.botRunning ? kTextSecondary : kGold,
+                        color: kGold,
                         fontWeight: FontWeight.bold,
                         fontSize: 13)),
               ),
@@ -478,8 +447,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ? const SizedBox(
                         width: 14,
                         height: 14,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: kGold),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: kGold),
                       )
                     : const Icon(Icons.restore, size: 15, color: kGold),
                 label: Text(
@@ -501,14 +469,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               padding: const EdgeInsets.only(bottom: 10),
               child: Row(
                 children: [
-                  const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2, color: kGold)),
+                  const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: kGold)),
                   const SizedBox(width: 8),
-                  Text('Checking saved account...',
-                      style: TextStyle(color: kTextSecondary, fontSize: 12)),
+                  Text('Checking saved account...', style: TextStyle(color: kTextSecondary, fontSize: 12)),
                 ],
               ),
             ),
@@ -552,8 +515,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             const SizedBox(height: 8),
             Text(
               'Enter a new API key or password to update your saved credentials.',
-              style:
-                  TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
+              style: TextStyle(color: kTextSecondary, fontSize: 11, height: 1.3),
             ),
           ],
           const SizedBox(height: 12),
@@ -803,51 +765,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Future<void> _switchMode(bool isDemo) async {
-    if (isDemo == _isDemo || _switchingMode) return;
-    if (_hasSavedCredentials) {
-      setState(() => _switchingMode = true);
-      final bp = context.read<BotProvider>();
-      final error = await bp.switchMode(
-        isDemo,
-        identifier: _savedIdentifier ?? _identifierCtrl.text,
-      );
-      if (!mounted) return;
-      setState(() => _switchingMode = false);
-      if (error == null) {
-        _apiKeyCtrl.clear();
-        _identifierCtrl.clear();
-        _passwordCtrl.clear();
-        await _loadSavedAccounts(force: true);
-        if (!mounted) return;
-        _isDemo = isDemo;
-        setState(() {});
-        _snack(isDemo
-            ? 'Demo account active. Fresh demo data loaded.'
-            : 'Live account active. Fresh live data loaded.');
-      } else {
-        try {
-          final accts =
-              await context.read<BotProvider>().getAccounts(force: true);
-          final preferredId = (_savedIdentifier ?? '').trim().toLowerCase();
-          Map<String, dynamic>? acct;
-          for (final a in accts) {
-            final id = (a['identifier'] ?? '').toString().trim().toLowerCase();
-            if (id == preferredId) {
-              acct = a;
-              break;
-            }
-          }
-          if (mounted) {
-            _isDemo =
-                (acct ?? (accts.isNotEmpty ? accts.first : null))?['demo'] ==
-                    true;
-          }
-        } catch (_) {}
-        if (mounted) _snack(error);
-      }
-      return;
-    }
+  void _switchMode(bool isDemo) {
+    if (isDemo == _isDemo) return;
     setState(() {
       _isDemo = isDemo;
       _apiKeyCtrl.clear();

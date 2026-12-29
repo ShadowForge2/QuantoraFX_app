@@ -1,3 +1,20 @@
+double toDoubleSafe(dynamic v, [double fallback = 0]) {
+  if (v is num) return v.toDouble();
+  if (v is String) return double.tryParse(v) ?? fallback;
+  return fallback;
+}
+
+int toIntSafe(dynamic v, [int fallback = 0]) {
+  if (v is num) return v.toInt();
+  if (v is String) {
+    return int.tryParse(v) ?? double.tryParse(v)?.toInt() ?? fallback;
+  }
+  return fallback;
+}
+
+Map<String, dynamic> _map(dynamic v) =>
+    v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
+
 class PairQuote {
   final String symbol;
   final double bid;
@@ -14,12 +31,11 @@ class PairQuote {
   double get spread => ask - bid;
 
   factory PairQuote.fromJson(Map<String, dynamic> json) {
-    final d = json['digits'];
     return PairQuote(
       symbol: (json['symbol'] ?? '').toString(),
-      bid: (json['bid'] ?? 0).toDouble(),
-      ask: (json['ask'] ?? 0).toDouble(),
-      digits: d is num ? d.toInt() : 2,
+      bid: toDoubleSafe(json['bid']),
+      ask: toDoubleSafe(json['ask']),
+      digits: toIntSafe(json['digits'], 2),
     );
   }
 }
@@ -62,21 +78,24 @@ class OpenPosition {
   }
 
   factory OpenPosition.fromJson(Map<String, dynamic> json) {
+    final rawSym = (json['symbol'] ?? '').toString();
     return OpenPosition(
-      ticket: (json['ticket'] ?? '').toString(),
-      symbol: (json['symbol'] ?? '').toString(),
-      direction: (json['type'] ?? 'BUY').toString(),
-      volume: (json['volume'] ?? 0).toDouble(),
-      entryPrice: (json['price_open'] ?? 0).toDouble(),
-      currentPrice: (json['price_current'] ?? 0).toDouble(),
-      profit: (json['profit'] ?? 0).toDouble(),
-      openedAt: parseUtcTime(json['time']?.toString()),
+      ticket: (json['ticket'] ?? json['id'] ?? '').toString(),
+      symbol: rawSym.isNotEmpty ? rawSym : (json['_symbol_code'] ?? '').toString(),
+      direction: (json['type'] ?? json['direction'] ?? 'BUY').toString().toUpperCase(),
+      volume: toDoubleSafe(json['volume'] ?? json['lot']),
+      entryPrice: toDoubleSafe(json['price_open'] ?? json['entry_price']),
+      currentPrice: toDoubleSafe(json['price_current'] ?? json['current_price']),
+      profit: toDoubleSafe(json['profit'] ?? json['pnl']),
+      openedAt: parseUtcTime(
+          (json['time'] ?? json['opened_at'] ?? json['entry_time'])?.toString()),
     );
   }
 
   Map<String, dynamic> toTradeJson(double balance, double score) {
     return {
-      'entry_time': openedAt?.toUtc().toIso8601String() ?? '',
+      'entry_time':
+          (openedAt ?? DateTime.now()).toUtc().toIso8601String(),
       'direction': direction,
       'lot': volume,
       'entry_price': entryPrice,
@@ -89,6 +108,7 @@ class OpenPosition {
       'score': score,
       'exit_reason': '',
       'balance': balance,
+      'estimated': false,
     };
   }
 }
@@ -108,6 +128,8 @@ class BotState {
   final int openPositions;
   final double openPnl;
   final List<OpenPosition> openTrades;
+  final List<Map<String, dynamic>> closedTrades;
+  final int tradesVersion;
   final DateTime timestamp;
   final List<PairQuote> quotes;
 
@@ -126,6 +148,8 @@ class BotState {
     required this.openPositions,
     this.openPnl = 0,
     this.openTrades = const [],
+    this.closedTrades = const [],
+    this.tradesVersion = 0,
     required this.timestamp,
     this.quotes = const [],
   });
@@ -145,26 +169,29 @@ class BotState {
     return BotState(
       status: json['status'] ?? 'unknown',
       state: json['state'] ?? 'IDLE',
-      connected: json['connected'] ?? false,
+      connected: json['connected'] == true,
       broker: json['broker'] ?? '',
       symbol: json['symbol'] ?? '--',
-      balance: (json['balance'] ?? 0).toDouble(),
-      dailyPnl: (json['daily_pnl'] ?? 0).toDouble(),
-      bid: (json['bid'] ?? 0).toDouble(),
-      ask: (json['ask'] ?? 0).toDouble(),
+      balance: toDoubleSafe(json['balance']),
+      dailyPnl: toDoubleSafe(json['daily_pnl']),
+      bid: toDoubleSafe(json['bid']),
+      ask: toDoubleSafe(json['ask']),
       bias: json['bias'] ?? 'NEUTRAL',
-      biasStrength: (json['bias_strength'] ?? 0).toDouble(),
-      openPositions: json['open_positions'] ?? 0,
-      openPnl: (json['open_pnl'] ?? 0).toDouble(),
+      biasStrength: toDoubleSafe(json['bias_strength']),
+      openPositions: toIntSafe(json['open_positions']),
+      openPnl: toDoubleSafe(json['open_pnl']),
       timestamp: DateTime.now(),
     );
   }
 
   factory BotState.fromApiResponse(Map<String, dynamic> json) {
-    final bot = json['bot'] as Map<String, dynamic>? ?? {};
-    final account = json['account'] as Map<String, dynamic>? ?? {};
-    final bias = bot['bias'] as Map<String, dynamic>? ?? {};
-    final positions = bot['positions'] as Map<String, dynamic>? ?? {};
+    final bot = _map(json['bot']);
+    final topAccount = _map(json['account']);
+    final account = topAccount.isNotEmpty ? topAccount : _map(bot['account']);
+    final bias = _map(bot['bias']);
+    final botPositions = _map(bot['positions']);
+    final positions =
+        botPositions.isNotEmpty ? botPositions : _map(json['positions']);
 
     final isRunning = json['running'] == true;
     final hasError = account['error'] != null;
@@ -183,33 +210,45 @@ class BotState {
         ? rawPositions
             .whereType<Map>()
             .map((p) => OpenPosition.fromJson(Map<String, dynamic>.from(p)))
+            .where((p) => p.ticket.isNotEmpty)
             .toList()
         : <OpenPosition>[];
 
-    final rawOpenPnl = account['profit'];
-    final openPnl = rawOpenPnl is num
-        ? rawOpenPnl.toDouble()
+    final rawOpenPnl = account['profit'] ?? positions['open_pnl'];
+    final openPnl = rawOpenPnl != null
+        ? toDoubleSafe(rawOpenPnl)
         : openTrades.fold<double>(0, (sum, p) => sum + p.profit);
-    final cashBalance = (account['balance'] ?? 0).toDouble();
+    final cashBalance = toDoubleSafe(account['balance']);
     final rawEquity = account['equity'];
-    final displayBalance =
-        rawEquity is num ? rawEquity.toDouble() : cashBalance + openPnl;
+    final displayBalance = rawEquity != null
+        ? toDoubleSafe(rawEquity)
+        : cashBalance + openPnl;
+
+    final rawClosed = bot['closed_trades'];
+    final closedTrades = rawClosed is List
+        ? rawClosed
+            .whereType<Map>()
+            .map((c) => Map<String, dynamic>.from(c))
+            .toList()
+        : <Map<String, dynamic>>[];
 
     return BotState(
       status: isRunning ? 'running' : 'stopped',
       state: bot['state'] ?? (isRunning ? 'AWAITING_SIGNAL' : 'IDLE'),
-      connected: !hasError,
+      connected: !hasError && account.isNotEmpty,
       broker: 'Capital.com',
       symbol: bot['symbol'] ?? '--',
       balance: displayBalance,
-      dailyPnl: (positions['daily_pnl'] ?? 0).toDouble(),
-      bid: (account['bid'] ?? 0).toDouble(),
-      ask: (account['ask'] ?? 0).toDouble(),
+      dailyPnl: toDoubleSafe(positions['daily_pnl']),
+      bid: toDoubleSafe(account['bid']),
+      ask: toDoubleSafe(account['ask']),
       bias: bias['bias'] ?? 'NEUTRAL',
-      biasStrength: ((bias['strength'] ?? 0) * 100).toDouble(),
-      openPositions: (positions['open_count'] ?? openTrades.length).toInt(),
+      biasStrength: toDoubleSafe(bias['strength']) * 100,
+      openPositions: toIntSafe(positions['open_count'], openTrades.length),
       openPnl: openPnl,
       openTrades: openTrades,
+      closedTrades: closedTrades,
+      tradesVersion: toIntSafe(bot['trades_version'] ?? positions['trades_version']),
       timestamp: DateTime.now(),
       quotes: quotes,
     );
@@ -230,6 +269,8 @@ class BotState {
     int? openPositions,
     double? openPnl,
     List<OpenPosition>? openTrades,
+    List<Map<String, dynamic>>? closedTrades,
+    int? tradesVersion,
     List<PairQuote>? quotes,
   }) {
     return BotState(
@@ -247,6 +288,8 @@ class BotState {
       openPositions: openPositions ?? this.openPositions,
       openPnl: openPnl ?? this.openPnl,
       openTrades: openTrades ?? this.openTrades,
+      closedTrades: closedTrades ?? this.closedTrades,
+      tradesVersion: tradesVersion ?? this.tradesVersion,
       timestamp: DateTime.now(),
       quotes: quotes ?? this.quotes,
     );
